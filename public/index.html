@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Christmas games</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;900&display=swap"><link rel="stylesheet" href="style.css">
+</head><body><main id="app"><div class="mid"><h1>Christmas games</h1><p>Loading…</p></div></main>
+<script src="config.js"></script><script src="supabase.js"></script><script src="common.js"></script><script>
+let tok=store.get('xg-token'),me=null,sent=null,busy=false,seen='';
+const app=$('app'),mid=h=>app.innerHTML=`<div class="mid">${h}</div>`;
+function join(msg=''){if($('nm'))return;mid(`<h1>Christmas games</h1><p>Type your name to join.</p><form id="jf" style="width:min(100%,380px);display:grid;gap:12px"><input id="nm" maxlength="20" autocomplete="off" placeholder="Your name" aria-label="Your name"><button class="go">Join</button><p class="err" id="er" role="alert">${esc(msg)}</p></form>`);
+$('jf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const r=await rpc('join_game',{p_name:$('nm').value});tok=r.token;store.set('xg-token',tok);app.innerHTML='';refresh()}catch(x){$('er').textContent=x.message;b.disabled=false}}}
+let ask=0;async function refresh(){const n=++ask;if(!tok)return join();let m;try{m=await rpc('my_status',{p_token:tok})}catch{return setTimeout(()=>n==ask&&refresh(),1500)}if(n!=ask)return;if(!m){tok=null;me=null;store.set('xg-token',null);return join()}me=m;draw()}
+async function pick(i){if(busy||sent!=null)return;busy=true;sent=i;draw();try{await rpc('send_answer',{p_token:tok,p_choice:i})}catch(x){sent=null;draw();if($('st'))$('st').textContent=x.message}busy=false}
+function draw(){const g=G;if(!g||!me)return;const q=g.game+g.n;if(q!=seen){seen=q;sent=null}if(me.choice!=null&&g.phase!='ready')sent=me.choice;
+const top=`<div class="top"><b>${esc(me.name)}</b><b>${g.total?`${g.n} of ${g.total}`:''}</b></div>`,mine=g.winners.find(w=>w.id==me.id);
+if(g.phase=='lobby')return mid(`<h1>You're in, ${esc(me.name)}!</h1><p>Keep this page open. The first game starts soon.</p>`);
+if(g.phase=='ready')return app.innerHTML=top+`<div class="mid"><h2>${esc(g.title)}</h2><div class="card">${prompt_(g)}</div><p>Get ready…</p></div>`;
+if(g.phase=='open')return app.innerHTML=`<div class="top"><b>${esc(me.name)}<br>${g.n} of ${g.total}</b><span class="secs" id="secs" role="timer"></span></div><div class="card">${prompt_(g)}<div class="opts">${g.choices.map((c,i)=>`<button type="button" data-i="${i}" class="${sent==null?'':sent==i?'yes':'no'}" ${sent==null?'':'disabled'}><b>${'ABCD'[i]}</b>${esc(c)}</button>`).join('')}</div></div><div class="bar"><i id="bar"></i></div><p id="st" style="text-align:center;font-weight:900" aria-live="polite">${sent==null?'Tap your answer. Faster is more points!':'Answer sent! Waiting for the others…'}</p>`;
+if(g.phase=='reveal'){const ok=me.choice===g.correct;return app.innerHTML=top+`<div class="mid"><h1 class="${ok?'gold':''}">${ok?`Correct! +${me.points}`:me.choice==null?'No answer this time':'Not this one'}</h1><div class="card"><p class="big">${esc(g.choices[g.correct])}</p>${g.note?`<p>${esc(g.note)}</p>`:''}</div><p>You have <b>${me.score}</b> points. You're number <b>${me.rank}</b>.</p></div>`}
+if(g.phase=='board'){const won=mine?.title==g.title;if(won)party();return mid(`<h1 class="gold">${won?'You won!':esc(g.winner?g.winner+' wins!':'No winner this time')}</h1><p>${won?'You get to spin the prize wheel at the end. Keep this page open!':esc(g.title)}</p><p>You scored <b>${me.score}</b> and came number <b>${me.rank}</b>.</p>`)}
+if(g.phase=='wheel'){const w=g.winners[g.turn];mid(`<svg class="wheel" viewBox="-215 -262 430 480" role="img" aria-label="Prize wheel"></svg><h2 id="wt"></h2><button class="go" id="sp" hidden>SPIN</button><p class="err" id="er" role="alert"></p>`);const v=app.querySelector('.wheel');
+if(!g.spin){drawWheel(v,left(g));$('wt').textContent=me.turn?`${me.name}, it's your turn!`:`${w.name} is about to spin`;$('sp').hidden=!me.turn;$('sp').onclick=async()=>{$('sp').disabled=true;try{await rpc('spin_wheel',{p_token:tok});pull()}catch(x){$('er').textContent=x.message;$('sp').disabled=false}}}
+else{$('wt').textContent='Spinning…';playSpin(v,g.spin,()=>{$('wt').textContent=me.turn?`You won: ${w.prize}!`:`${w.name} won: ${w.prize}`;if(me.turn)party()})}return}
+mid(mine?.prize?`<h1 class="gold">You won: ${esc(mine.prize)}</h1><p>We'll contact you about your gift. Merry Christmas!</p>`:`<h1>Merry Christmas, ${esc(me.name)}!</h1><p>Thank you for playing.</p>`)}
+app.onclick=e=>{const b=e.target.closest('[data-i]');if(b)pick(+b.dataset.i)};
+live(()=>{if($('nm'))return;refresh()});
+</script></body></html>

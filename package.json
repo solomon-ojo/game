@@ -1,0 +1,7 @@
+{
+  "name": "christmas-games",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node dev/server.mjs", "test": "python3 dev/test.py" },
+  "devDependencies": { "@electric-sql/pglite": "0.6.4" }
+}

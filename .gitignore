@@ -1,0 +1,5 @@
+node_modules/
+dev/shots/
+dev/.host-code
+.env*
+.vercel
