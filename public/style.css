@@ -28,7 +28,7 @@ main{flex:1;width:100%;max-width:1180px;margin:auto;padding:20px max(16px,3vw);d
 .board{list-style:none;margin:8px 0;padding:0;width:min(100%,620px);display:grid;gap:8px}
 .board li{display:flex;justify-content:space-between;gap:14px;background:var(--deep);border-radius:16px;padding:12px 20px;font-weight:900;font-size:clamp(18px,2.6vw,26px)}
 .board li:first-child{background:var(--gold);color:var(--ink)}
-.wheel{display:block;width:100%;max-width:min(560px,66vh);margin:auto}.wheel text{font:900 14.5px Nunito,sans-serif}
+.wheel{display:block;width:100%;max-width:min(560px,54vh);margin:auto}.wheel text{font:900 14.5px Nunito,sans-serif}
 .gold{color:var(--gold)}.err{color:var(--gold);font-weight:900;min-height:1.5em}
 .conf{position:fixed;inset:0;pointer-events:none;overflow:hidden}.conf i{position:absolute;top:-20px;width:12px;height:18px;animation:fall 2.8s ease-in forwards}
 @keyframes fall{to{transform:translateY(110vh) rotate(700deg)}}

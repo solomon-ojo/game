@@ -12,7 +12,7 @@ const toOld=()=>location.replace('/old'+(location.pathname=='/'?'':location.path
 /* live state: realtime push, with polling as a safety net */
 let G=null,V=0,off=0;const now=()=>Date.now()+off;
 function live(onState){if(!sb)return;let good=false; // true only while pushes really arrive before our own checks
-const take=(v,d)=>{if(d.ver!==2)return toOld();if(v>V){V=v;G=d;onState(G)}};
+const take=(v,d)=>{if(d.ver!==3)return toOld();if(v>V){V=v;G=d;onState(G)}};
 const pull=async()=>{const t=Date.now();try{const r=await rpc('game_state'),n=Date.now();if(n-t<1500||!V)off=r.now-(t+n)/2;if(r.v>V&&V)good=false;take(r.v,r.data)}catch{}};
 const loop=async()=>{await pull();setTimeout(loop,good?3000:800)};loop();
 sb.channel('live').on('postgres_changes',{event:'UPDATE',schema:'public',table:'live_state'},p=>{if(p.new?.data){if(p.new.v>V)good=true;take(p.new.v,p.new.data)}else pull()}).subscribe(s=>{if(s=='SUBSCRIBED')pull();else good=false});

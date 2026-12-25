@@ -1,5 +1,5 @@
 # Plays the games with pretend phones. Needs: npm install, pip install playwright, Google Chrome.
-# FROM=path/to/first-version.sql also checks updating a running site.
+# FROM=path/to/previous-setup.sql also checks updating a running site.
 import subprocess,time,os,json
 from playwright.sync_api import sync_playwright as P
 os.makedirs('dev/shots',exist_ok=True)
@@ -18,18 +18,18 @@ try:
   hc=ctx(1240,820);pc=[ctx(390,760) for _ in range(4)]
   if os.environ.get('FROM'):
     x=pg(pc[0],'/');x.wait_for_url('**/old');x.fill('#nm','Ada');x.click('#jf button');x.wait_for_selector("text=You're in");ok('before the update: old version still works',True)
-    h=pg(hc,'/host');h.wait_for_url('**/old/host');h.fill('#hc',code);h.click('#lf button');h.wait_for_selector('text=Start the games');ok('before the update: old host works',True)
+    h=pg(hc,'/host');h.wait_for_url('**/old/host');h.fill('#hc',code);h.click('#lf button');h.wait_for_selector('.gm');ok('before the update: old dashboard works',True)
     old=rpc('host_setup',{'p_key':code});new=api.get(U+'/upgrade').text();ok('host code kept',new==code)
     ps=[x];x.wait_for_url(U+'/');x.wait_for_selector("text=You're in, Ada");ok('open player page moved over, name kept',True)
     h.wait_for_url(U+'/host');h.wait_for_selector('text=Games dashboard');ok('open host page moved over',True)
-    s=rpc('host_setup',{'p_key':code});ok('questions kept',[q['prompt'] for r in s['rounds'] for q in r['questions']]==[q['prompt'] for r in old['rounds'] for q in r['questions']]);ok('all old prizes shared out',sorted(p for r in s['rounds'] for p in r['prizes'])==sorted(old['prizes']),[len(r['prizes']) for r in s['rounds']])
+    s=rpc('host_setup',{'p_key':code});ok('questions kept',[q['prompt'] for r in s['rounds'] for q in r['questions']]==[q['prompt'] for r in old['rounds'] for q in r['questions']]);ok('old prizes become the 1st place prizes',[r['prizes']['1'] for r in s['rounds']]==[r['prizes'] for r in old['rounds']]);ok('no gift is on two wheels of a game',all(len(set(sum(r['prizes'].values(),[])))==len(sum(r['prizes'].values(),[])) for r in s['rounds']),s['rounds'][0]['prizes'])
     ps=[x]
   else:
     h=pg(hc,'/host');h.fill('#hc','WRONG');h.click('#lf button');h.wait_for_selector('text=not right');h.fill('#hc',code);h.click('#lf button');ps=[]
   for n,c in list(zip(['Ada','Ben','<b>Chi','Dan'],pc))[len(ps):]:
     x=pg(c,'/');x.fill('#nm',n);x.click('#jf button');x.wait_for_selector("text=You're in");ps.append(x)
-  e=pg(hc,'/edit#carols');e.wait_for_selector('#carols [data-prize]');e.locator('#carols [data-prize]').nth(0).fill('Giant teddy');e.click('#carols [data-save]');e.wait_for_selector('#carols >> text=Saved');shot(e,'edit')
-  api.get(U+'/upgrade');S=rpc('host_setup',{'p_key':code});ok('running setup.sql again keeps edits',S['rounds'][2]['prizes'][0]=='Giant teddy');e.close()
+  e=pg(hc,'/edit#carols');e.wait_for_selector('#carols [data-prize]');e.locator('#carols [data-place="1"] input').nth(0).fill('Giant teddy');[x.fill('') for x in e.locator('#carols [data-place="3"] input').all()];e.click('#carols [data-more="2"]');e.locator('#carols [data-place="2"] input').last.fill('Scarf');e.click('#carols [data-save]');e.wait_for_selector('#carols >> text=Saved');shot(e,'edit')
+  api.get(U+'/upgrade');S=rpc('host_setup',{'p_key':code});ok('running setup.sql again keeps edits',S['rounds'][2]['prizes']['1'][0]=='Giant teddy' and S['rounds'][2]['prizes']['2'][-1]=='Scarf' and S['rounds'][2]['prizes']['3']==[],S['rounds'][2]['prizes']);e.close()
   h.wait_for_selector('.gm');h.wait_for_timeout(2700);shot(h,'dash0')
   ans={r['game']:[q['correct'] for q in r['questions']] for r in S['rounds']};pr={r['game']:r['prizes'] for r in S['rounds']}
   def play(g,order,stop=None,rejoin=False):
@@ -57,23 +57,35 @@ try:
   play('emojis',[0,1,2,3],rejoin=True);ok('emoji game played first',True,h.inner_text('h1'));shot(h,'finish')
   for i,x in enumerate(ps):x.wait_for_selector('h1:has-text("You ")')
   t=[x.inner_text('#app').replace('\n',' ') for x in ps];ok('own position only',all(f'{p}' in t[i] for i,p in [(1,'2nd'),(2,'3rd'),(3,'4th')]) and 'Ada' not in t[1]+t[2]+t[3],t);shot(ps[1],'p_finish')
-  st=json.dumps(rpc('game_state')['data']);ok('no scores or other names sent to phones','score' not in st and 'Ben' not in st)
+  st=json.dumps(rpc('game_state')['data']);ok('no scores and no 4th place sent to phones','score' not in st and 'Dan' not in st)
   ok('leaderboard needs the host code','message' in rpc('host_board',{'p_key':'x','p_game':'quiz'}))
-  h.click('#go');ps[0].wait_for_selector('#sp:not([hidden])');ok('only winner can spin',not ps[1].is_visible('#sp'));ps[0].click('#sp');h.wait_for_selector('#go:not([disabled]):has-text("Back to the dashboard")',timeout=15000);w=h.inner_text('#wt');ok('prize from this game',any(p in w for p in pr['emojis']),w);h.click('#go')
-  h.wait_for_selector('[data-g="emojis"] .won');shot(h,'dash1')
-  play('carols',[0,1,2,3],stop=2);ok('same person can win twice',h.inner_text('h1')=='Ada wins!')
-  h.click('#alt');h.wait_for_selector('h1:has-text("Ben wins")');h.wait_for_selector('#why:not(:empty)');h.click('#alt');h.wait_for_selector('h1:has-text("Chi wins")');ok('skip passes it on',True);h.click('#home');h.wait_for_selector('.gm')
-  h.click('[data-g="carols"] [data-a="wheel"]');h.wait_for_selector('text=press SPIN');h.click('#go');h.wait_for_selector('#go:not([disabled]):has-text("Back to")',timeout=15000);ok('spin later from the dashboard',True,h.inner_text('#wt'));h.click('#go')
+  ok('top three told they can spin',['wheel' in x.inner_text('#app') for x in ps]==[True,True,True,False])
+  def spin(g,who,place,last,phone=True):
+    h.wait_for_selector(f'#wt:has-text("press SPIN")');head=h.inner_text('h2');nm=h.inner_text('#wt');x=ps[who]
+    if phone:
+      x.wait_for_selector('#sp:not([hidden])');only=[i for i,q in enumerate(ps) if q.is_visible('#sp')]==[who]
+      if place==2:shot(x,'p_spin')
+      x.click('#sp')
+    else:h.click('#go');only=True
+    h.wait_for_selector('#go:not([disabled]):has-text("'+('Back to the dashboard' if last else 'Next')+'")',timeout=15000);w=h.inner_text('#wt')
+    ok(f'{g}: place {place} spins its own wheel',f'{place}' in head and only and any(w.endswith(p+'!') for p in pr[g][str(place)]),f'{head} | {w}')
+    if place==1:shot(h,'wheel')
+    h.click('#go')
+  h.click('#go');spin('emojis',2,3,False);spin('emojis',1,2,False);spin('emojis',0,1,True)
+  h.wait_for_selector('[data-g="emojis"] li');shot(h,'dash1');ok('dashboard lists all three',len(h.query_selector_all('[data-g="emojis"] li'))==3 and not h.is_visible('[data-g="emojis"] [data-a="wheel"]'),h.inner_text('[data-g="emojis"] ul').replace('\n',' | '))
+  ps[2].wait_for_selector('.mine');ok('3rd place sees own prize','You won:' in ps[2].inner_text('.mine'),ps[2].inner_text('.mine').replace('\n',' | '))
+  play('carols',[0,1,2,3],stop=2);ok('same person can win again',h.inner_text('h1')=='Ada wins!');ok('no prizes for 3rd means no 3rd wheel','(2)' in h.inner_text('#go'),h.inner_text('#go'))
+  h.click('#home');h.wait_for_selector('.gm');h.click('[data-g="carols"] [data-a="wheel"]');h.wait_for_selector('#wt:has-text("Ben, press")');h.click('#alt');h.wait_for_selector('#wt:has-text("Dan, press")');ok('skip: next best player without a place takes over',True)
+  h.click('#alt');h.wait_for_selector('.pod');ok('nobody left for that place: wheel dropped',h.inner_text('#go')=='Spin the last wheel',h.inner_text('#go'));h.click('#go');spin('carols',0,1,True,phone=False)
   h.wait_for_selector('.gm');play('quiz',[0,1,2,3],stop=2);ok('and three times',h.inner_text('h1')=='Ada wins!');h.click('#home');h.wait_for_selector('.gm')
   h.click('[data-g="quiz"] [data-v]');h.wait_for_selector('.all li');shot(h,'board');ok('leaderboard shows everyone',len(h.query_selector_all('.all li'))==4);h.click('#home')
-  ps[1].wait_for_selector('.mine');shot(ps[1],'p_home');print('     Ben sees:',ps[1].inner_text('.mine').replace('\n',' | '))
   B=rpc('host_board',{'p_key':code,'p_game':'quiz'});ok('speed decides between equal right answers',[r['correct'] for r in B]==[2,2,2,2] and [r['ms'] for r in B]==sorted(r['ms'] for r in B),[(r['name'],r['correct'],r['score'],r['ms']) for r in B])
   for g in ['quiz','emojis','carols']:
     c=f'[data-g="{g}"] ';h.click(c+'[data-again]');h.wait_for_selector(c+'[data-cancel]')
     if g=='quiz':shot(h,'again');h.click(c+'[data-cancel]');h.wait_for_selector(c+'[data-again]');ok('cancel keeps the scores',len(rpc('host_board',{'p_key':code,'p_game':g}))==4);h.click(c+'[data-again]')
     h.click(c+'[data-a="start"]');h.wait_for_selector('#go:has-text("Start the clock")');T=h.inner_text('.top h2');h.click('#go');h.wait_for_selector('.opts');ps[0].wait_for_selector('.opts button');ok('play again opens the game: '+T,'1 of' in h.inner_text('.top') and rpc('host_board',{'p_key':code,'p_game':g})==[])
-    if g!='carols':h.click('#end');h.wait_for_selector('text=No winner this time');h.click('#go');h.wait_for_selector('.gm')
-  h.click('#end');h.wait_for_selector('text=No winner this time');h.click('#go')
+    if g!='carols':h.click('#end');h.wait_for_selector('text=No winners this time');h.click('#go');h.wait_for_selector('.gm')
+  h.click('#end');h.wait_for_selector('text=No winners this time');h.click('#go')
   h.wait_for_selector('.gm');h.click('text=Show the join screen');h.wait_for_selector('#qr svg');h.click('#home');h.click('text=Say goodbye');ps[0].wait_for_selector('text=Merry Christmas');ok('goodbye',True,ps[0].inner_text('#app').replace('\n',' '))
   h.wait_for_selector('.gm');h.click('#reset');h.click('#reset');ps[0].wait_for_selector('#nm');ok('start over',True);ok('no page errors',not er,er)
 finally: sv.kill()
