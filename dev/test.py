@@ -32,6 +32,36 @@ try:
   api.get(U+'/upgrade');S=rpc('host_setup',{'p_key':code});ok('running setup.sql again keeps edits',S['rounds'][2]['prizes']['1'][0]=='Giant teddy' and S['rounds'][2]['prizes']['1'][-1]=='Scarf',S['rounds'][2]['prizes']);e.close()
   h.wait_for_selector('.gm');h.wait_for_timeout(2700);shot(h,'dash0')
   ans={r['game']:[q['correct'] for q in r['questions']] for r in S['rounds']};pr={r['game']:r['prizes'] for r in S['rounds']}
+  def typed(qi,order,N):
+    q=S['rounds'][1]['questions'][qi];A=q['choices'][q['correct']]
+    for rank,i in enumerate(order):
+      x=ps[i];x.wait_for_selector('#ti');good=qi<N-rank;w=(A if rank!=1 else A.lower().replace(' ','  ')+'!') if good else 'no idea'
+      if qi==3 and rank==3:x.fill('#ti','typed but not sent');continue   # never presses Send
+      if qi==4 and rank==3:continue                                      # sends nothing
+      x.type('#ti',w[:3]);x.wait_for_timeout(120);v=x.input_value('#ti');x.fill('#ti',w);x.press('#ti','Enter');x.wait_for_selector('text=Answer sent')
+      if v!=w[:3]:ok('typing is not interrupted',False,v)
+    h.wait_for_selector('#ck .ag',timeout=33000);
+    if qi in(3,4):h.wait_for_timeout(1700)
+    ck=h.inner_text('#ck')
+    if qi==0:
+      ok('same answers are grouped',len(h.query_selector_all('.ag'))==1 and len(h.query_selector_all('.an'))==4,ck.replace(chr(10),' ')[:150]);ps[1].wait_for_selector('text=being checked');ok('phones wait, without the answer',A not in json.dumps(rpc('game_state')))
+      h.click('.hd_');ok('names can be hidden on a shared screen','Ada' not in h.inner_text('#ck'));h.click('#ck [data-hide]')
+    if qi==3:ok('time up: what was typed is sent by itself','typed but not sent' in ck)
+    if qi==4:ok('no answer: not on the list','Dan' not in ck)
+    if qi==7:shot(h,'check')
+    if qi==1:   # one name at a time
+      for b in h.query_selector_all('.an'):
+        nm=b.inner_text()
+      for k in range(4):h.locator('.an').nth(k).click()
+    else:h.locator('.at',has_text=A).first.click()
+    exp=[i for rank,i in enumerate(order) if qi<N-rank and not(qi in(3,4) and rank==3)];h.click('#go');h.wait_for_selector('.right')
+    if qi==1:
+      h.click('#alt');h.wait_for_selector('.an[aria-pressed="true"]');ok('marks can be changed',len(h.query_selector_all('.an[aria-pressed="true"]'))==4);h.click('#go');h.wait_for_selector('.right')
+    for i in range(4):ps[i].wait_for_selector('.rescard')
+    got=[i for i in range(4) if 'Correct' in ps[i].inner_text('h1')];sent=3 if qi==4 else 4
+    if got!=sorted(exp) or f'{round(len(exp)*100/sent)}%' not in h.inner_text('.res') or f'{round(len(exp)*100/sent)}%' not in ps[0].inner_text('.res'):ok(f'typed {qi+1}',False,(got,exp,h.inner_text('.res')))
+    if qi==0:h.wait_for_selector('#fast:not(:empty)');ok('fastest right answers shown',h.inner_text('#fast').startswith('Fastest: 1st '),h.inner_text('#fast'))
+    if qi==7:shot(h,'typed');shot(ps[3],'p_typed')
   def play(g,order,stop=None,rejoin=False):
     h.click(f'[data-g="{g}"] [data-a="start"]')
     for qi,a in enumerate(ans[g]):
@@ -42,11 +72,15 @@ try:
       if qi==0:
         h.wait_for_selector('#cd');ps[order[1]].wait_for_selector('#cd');
         if g=='quiz':shot(ps[order[1]],'p_count')
-        d=rpc('game_state');h.wait_for_selector('.opts');late=rpc('game_state')['now']-d['data']['starts'];ok('question and clock appear together',0<=late<600 and h.is_visible('#secs'),f'{late}ms after the start; clock {h.inner_text("#secs")}')
+        d=rpc('game_state');h.wait_for_selector('#secs');late=rpc('game_state')['now']-d['data']['starts'];ok('question and clock appear together',0<=late<600 and h.is_visible('#secs'),f'{late}ms after the start; clock {h.inner_text("#secs")}')
       if rejoin and qi==1:
-        i=order[0];ps[i].close();ps[i]=pg(pc[i],'/');ps[i].wait_for_selector('.opts button:not([disabled])');ok('closed and reopened mid-question: straight back in',ps[i].inner_text('.top b').startswith('Ada'))
+        i=order[0];ps[i].close();ps[i]=pg(pc[i],'/');ps[i].wait_for_selector('#ti');ok('closed and reopened mid-question: straight back in',ps[i].inner_text('.top b').startswith('Ada'))
       if qi==0 and g=='emojis':
-        d=json.dumps(rpc('game_state'));ok('running question hides the answer','"correct"' not in d and '"score"' not in d);ps[order[0]].wait_for_selector('.opts button');
+        d=json.dumps(rpc('game_state'));right=S['rounds'][1]['questions'][0];ok('typed question hides the answer and the options','"correct"' not in d and '"score"' not in d and not any(c in d for c in right['choices']));ps[order[0]].wait_for_selector('#ti');
+      if g=='emojis':
+        typed(qi,order,len(ans[g]))
+        if stop and qi+1==stop:h.click('#end');break
+        h.click('#go');continue
       for rank,i in enumerate(order):
         x=ps[i];x.wait_for_selector('.opts button:not([disabled])');n=len(x.query_selector_all('.opts button'));x.click(f'[data-i="{a if qi<len(ans[g])-rank else (a+1)%n}"]')
       t=time.time();h.wait_for_selector('.opts .yes',timeout=25000)
@@ -83,7 +117,7 @@ try:
   for g in ['quiz','emojis','carols']:
     c=f'[data-g="{g}"] ';h.click(c+'[data-again]');h.wait_for_selector(c+'[data-cancel]')
     if g=='quiz':shot(h,'again');h.click(c+'[data-cancel]');h.wait_for_selector(c+'[data-again]');ok('cancel keeps the scores',len(rpc('host_board',{'p_key':code,'p_game':g}))==4);h.click(c+'[data-again]')
-    h.click(c+'[data-a="start"]');h.wait_for_selector('#go:has-text("Start the clock")');T=h.inner_text('.top h2');h.click('#go');h.wait_for_selector('.opts');ps[0].wait_for_selector('.opts button');ok('play again opens the game: '+T,'1 of' in h.inner_text('.top') and rpc('host_board',{'p_key':code,'p_game':g})==[])
+    h.click(c+'[data-a="start"]');h.wait_for_selector('#go:has-text("Start the clock")');T=h.inner_text('.top h2');h.click('#go');h.wait_for_selector('#secs');ps[0].wait_for_selector('.opts button, #ti');ok('play again opens the game: '+T,'1 of' in h.inner_text('.top') and rpc('host_board',{'p_key':code,'p_game':g})==[])
     if g!='carols':h.click('#end');h.wait_for_selector('text=No winner this time');h.click('#go');h.wait_for_selector('.gm')
   h.click('#end');h.wait_for_selector('text=No winner this time');h.click('#go')
   h.wait_for_selector('.gm');h.click('text=Show the join screen');h.wait_for_selector('#qr svg');h.click('#home');h.click('text=Say goodbye');ps[0].wait_for_selector('text=Merry Christmas');ok('goodbye',True,ps[0].inner_text('#app').replace('\n',' '))
