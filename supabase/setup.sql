@@ -15,7 +15,6 @@ create table if not exists game.players(id uuid primary key default gen_random_u
 create table if not exists game.answers(player uuid references game.players on delete cascade, game text, n int, choice int not null,
   points int not null, ms int not null, primary key (player, game, n));
 
-alter table game.settings add column if not exists one_prize boolean not null default true;
 alter table game.rounds add column if not exists prizes jsonb not null default '[]';
 
 alter table public.live_state enable row level security;
@@ -87,12 +86,11 @@ create or replace function game.ready(s jsonb, g text, k int) returns jsonb lang
   'prompt',case when r.kind = 'emoji' then null else q.prompt end,'results',s->'results')
  from game.rounds r join game.questions q on q.game = r.game and q.n = k where r.game = g $$;
 
--- the winner of one game: best scorer, leaving out anyone skipped and (if switched on) anyone who won another game
+-- the winner of one game: the best scorer, leaving out anyone skipped. The same person can win every game
 create or replace function game.finish(s jsonb, g text, skipped jsonb) returns jsonb language plpgsql stable set search_path = '' as $$
 declare w record; others jsonb := (s->'results') - g; res jsonb;
 begin
- select k.id, k.name into w from game.ranking(g) k where k.score > 0 and not skipped ? k.id::text
-  and not ((select one_prize from game.settings) and exists (select 1 from jsonb_each(others) e where e.value->>'id' = k.id::text)) order by k.pos limit 1;
+ select k.id, k.name into w from game.ranking(g) k where k.score > 0 and not skipped ? k.id::text order by k.pos limit 1;
  res := jsonb_build_object('skipped',skipped) || case when w.id is null then '{}'::jsonb else jsonb_build_object('id',w.id,'name',w.name) end;
  return jsonb_build_object('ver',2,'phase','finish','game',g,'title',(select title from game.rounds where game = g),'results',others || jsonb_build_object(g,res));
 end $$;
@@ -165,7 +163,7 @@ create or replace function public.host_view(p_key text) returns jsonb language p
 declare s jsonb;
 begin
  perform game.check_host(p_key); select data into s from public.live_state where id = 1;
- return jsonb_build_object('players',(select count(*) from game.players),'one_prize',(select one_prize from game.settings),
+ return jsonb_build_object('players',(select count(*) from game.players),
   'names',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) order by joined desc),'[]') from game.players),
   'answered',(select count(*) from game.answers where game = s->>'game' and n = (s->>'n')::int),
   'games',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'questions',(select count(*) from game.questions q where q.game = r.game),
@@ -207,7 +205,6 @@ begin
   o := game.finish(s, g, (s->'results'->g->'skipped') || jsonb_build_array(s->'results'->g->>'id'));
  elsif p_act = 'home' and ph in ('finish','wheel','done') then o := jsonb_build_object('ver',2,'phase','lobby','results',s->'results');
  elsif p_act = 'done' and ph in ('lobby','finish') then o := jsonb_build_object('ver',2,'phase','done','results',s->'results');
- elsif p_act = 'one_prize' then update game.settings set one_prize = (p_arg = 'on') where id = 1; return;
  else return; end if;
  update public.live_state set data = o, v = cv + 1 where id = 1;
 end $$;
