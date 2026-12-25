@@ -30,6 +30,9 @@ const hidden_=g=>`<p class="big">Ready?</p><p>${g.kind=='emoji'?'The emojis appe
 const waiting=(g,again)=>{const w=g.phase=='open'?g.starts-now():0,v=V;if(w<=0)return false;setTimeout(()=>V==v&&again(),w+5);return true};
 const count_='<div class="mid"><div class="cd" id="cd"></div></div>';
 const prompt_=g=>g.kind=='emoji'?`<div class="emo">${esc(g.prompt)}</div>`:`<p class="big${g.prompt.length>70?' long':''}">${esc(g.prompt)}</p>${g.image?`<img class="pic" src="${esc(g.image)}" alt="">`:''}`;
+// share of the people who answered, in whole percentages that add up to 100
+const percents=c=>{const t=c.reduce((a,b)=>a+b,0);if(!t)return c.map(()=>0);const e=c.map(x=>x*100/t),r=e.map(Math.floor);let left=100-r.reduce((a,b)=>a+b,0);e.map((x,i)=>[x-r[i],i]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).slice(0,left).forEach(x=>r[x[1]]++);return r};
+const results_=(g,mine)=>{const p=percents(g.counts);return`<div class="${optsClass(g)} res">${g.choices.map((c,i)=>`<div class="${i==g.correct?'yes':'no'}"><i style="width:${p[i]}%"></i><b>${'ABCDE'[i]}</b><span>${esc(c)}${i==mine?' <small>(your answer)</small>':''}</span><em>${p[i]}%</em></div>`).join('')}</div>${g.counts.some(x=>x)?'':'<p>Nobody answered this one.</p>'}`};
 const cardClass=g=>'card'+(g.image?' withpic':'');
 const optsClass=g=>'opts'+(g.choices.some(c=>c.length>45)?' longs':'');
 

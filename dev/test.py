@@ -50,6 +50,11 @@ try:
       for rank,i in enumerate(order):
         x=ps[i];x.wait_for_selector('.opts button:not([disabled])');n=len(x.query_selector_all('.opts button'));x.click(f'[data-i="{a if qi<len(ans[g])-rank else (a+1)%n}"]')
       t=time.time();h.wait_for_selector('.opts .yes',timeout=25000)
+      R=rpc('game_state')['data'];hp=[x.inner_text() for x in h.query_selector_all('.res em')];ps[0].wait_for_selector('.res em');pp=[x.inner_text() for x in ps[0].query_selector_all('.res em')]
+      if not(hp==pp and sum(int(x[:-1]) for x in hp)==100 and int(hp[R['correct']][:-1])==round(100*R['counts'][R['correct']]/sum(R['counts']))):ok('percentages',False,(hp,pp,R['counts']))
+      if qi==len(ans[g])-1:
+        T=h.inner_text('#app')+ps[0].inner_text('.rescard');ok('percentages on both screens, no names',not any(n in T for n in ['Ben','Dan','Chi']),(R['counts'],hp));shot(h,'pct');shot(ps[1],'p_pct')
+        time.sleep(7);ok('results stay until the host moves on',h.is_visible('.res') and ps[1].is_visible('.res'))
       if qi==0:print('     clock stopped',round(time.time()-t,1),'s after the last answer')
       if stop and qi+1==stop:h.click('#end');break
       h.click('#go')

@@ -38,3 +38,7 @@ main{flex:1;width:100%;max-width:1180px;margin:auto;padding:20px max(16px,3vw);d
 .opts b{flex:none}
 .withpic .pic{max-height:23vh}.withpic .opts{grid-template-columns:1fr 1fr}.withpic .opts>*{padding:10px 12px;gap:9px;min-height:58px}
 @media(min-width:800px){.withpic{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:center}.withpic>.big{grid-column:1/-1}.withpic .pic{max-height:44vh}.withpic .opts{grid-template-columns:minmax(0,1fr)}}
+.res>*{position:relative;overflow:hidden}.res>*>*{position:relative}.res i{position:absolute;inset:0 auto 0 0;animation:grow .7s ease-out}.opts.res>.no{opacity:1;background:#f1dfdc;color:var(--ink)}.res .no i{background:#f3aeb6}.opts.res>.yes{background:#12523f}.res .yes i{background:#2a8a69}.res em{flex:none;font:400 1.25em/1 "Lilita One",sans-serif;padding-left:8px}.res small{font-weight:700;white-space:nowrap}
+@keyframes grow{from{width:0}}
+.rescard{gap:10px;padding:16px}.rescard .ask{font-weight:900;font-size:18px;line-height:1.3;margin:0}.rescard .ask.em{font-size:40px}.rescard .opts>*{min-height:50px;padding:9px 14px;font-size:17px}
+@media(max-width:560px){.rescard .opts{gap:8px}}
