@@ -67,12 +67,9 @@ do $$ declare d jsonb; begin
   delete from game.answers where true;
   update public.live_state set v = v + 1, data = '{"ver":2,"phase":"lobby","results":{}}' where id = 1;
  end if; end $$;
--- Update to three wheels: 1st, 2nd and 3rd place each get their own prizes in every game. Practice scores are cleared.
+-- Update: every game has its own list of gifts ('1' is the winner's; '2' and '3' are not used at present). Practice scores are cleared.
 do $$ begin
- update game.rounds r set prizes = jsonb_build_object('1',r.prizes,
-  '2',(select coalesce(jsonb_agg(p),'[]') from jsonb_array_elements('["€5 coffee voucher","Christmas mug","Devotional e-book","Box of chocolates"]'::jsonb) p where not r.prizes @> jsonb_build_array(p)),
-  '3',(select coalesce(jsonb_agg(p),'[]') from jsonb_array_elements('["Chocolate bar","Christmas card from Pastor","Choose a song for Sunday","Shout-out in the service"]'::jsonb) p where not r.prizes @> jsonb_build_array(p)))
-  where jsonb_typeof(prizes) = 'array';
+ update game.rounds set prizes = jsonb_build_object('1',prizes,'2','[]'::jsonb,'3','[]'::jsonb) where jsonb_typeof(prizes) = 'array';
  if (select (data->>'ver')::int from public.live_state where id = 1) < 3 then
   delete from game.answers where true;
   update public.live_state set v = v + 1, data = '{"ver":3,"phase":"lobby","results":{}}' where id = 1;
@@ -107,16 +104,16 @@ create or replace function game.ready(s jsonb, g text, k int) returns jsonb lang
   'results',s->'results')
  from game.rounds r join game.questions q on q.game = r.game and q.n = k where r.game = g $$;
 
--- the top three of one game. The same person can win in every game
+-- the winner of one game. The same person can win every game
 create or replace function game.finish(s jsonb, g text) returns jsonb language sql stable set search_path = '' as $$
  select jsonb_build_object('ver',3,'phase','finish','game',g,'title',(select title from game.rounds where game = g),
   'results',(s->'results') || jsonb_build_object(g,jsonb_build_object('skipped','[]'::jsonb,'winners',
-   (select coalesce(jsonb_agg(jsonb_build_object('place',k.pos,'id',k.id,'name',k.name) order by k.pos),'[]') from game.ranking(g) k where k.score > 0 and k.pos <= 3)))) $$;
+   (select coalesce(jsonb_agg(jsonb_build_object('place',k.pos,'id',k.id,'name',k.name) order by k.pos),'[]') from game.ranking(g) k where k.score > 0 and k.pos = 1)))) $$;
 
--- the next wheel to spin: 3rd place first, then 2nd, then 1st
+-- one wheel per game: only the winner spins
 create or replace function game.next_place(s jsonb, g text) returns int language sql stable set search_path = '' as $$
- select max((w->>'place')::int) from jsonb_array_elements(s->'results'->g->'winners') w, game.rounds r
- where r.game = g and not w ? 'prize' and jsonb_array_length(r.prizes->(w->>'place')) > 0 $$;
+ select (w->>'place')::int from jsonb_array_elements(s->'results'->g->'winners') w, game.rounds r
+ where r.game = g and w->>'place' = '1' and not w ? 'prize' and jsonb_array_length(r.prizes->'1') > 0 $$;
 
 create or replace function game.set_winner(s jsonb, g text, pl int, patch jsonb) returns jsonb language sql immutable set search_path = '' as $$
  select jsonb_set(s, array['results',g,'winners'], (select coalesce(jsonb_agg(case when (w->>'place')::int = pl then w || patch else w end order by (w->>'place')::int),'[]')
