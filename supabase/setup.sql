@@ -16,6 +16,8 @@ create table if not exists game.answers(player uuid references game.players on d
   points int not null, ms int not null, primary key (player, game, n));
 
 alter table game.rounds add column if not exists prizes jsonb not null default '[]';
+alter table game.rounds add column if not exists paced boolean not null default false; -- true: the host decides when to show the answer
+alter table game.questions add column if not exists image text not null default '';
 
 alter table public.live_state enable row level security;
 alter table game.settings enable row level security;
@@ -33,7 +35,7 @@ insert into game.settings values (1, upper(substr(md5(gen_random_uuid()::text), 
 insert into game.rounds(game,pos,title,kind) values ('quiz',1,'Christmas story quiz','text'),('emojis',2,'Guess the emojis','emoji'),('carols',3,'Complete the carol','text') on conflict do nothing;
 insert into public.live_state values (1, 1, jsonb_build_object('phase','lobby','winners','[]'::jsonb,'prizes',
  '["€10 cash","€10 Amazon gift card","€5 coffee voucher","Box of chocolates","€10 book voucher","Pick the closing song","€10 phone top-up","Christmas mug","€10 supermarket voucher","Devotional e-book","Prayer call with Pastor","Winner''s choice"]'::jsonb)) on conflict do nothing;
-insert into game.questions select * from (values
+insert into game.questions(game,n,prompt,choices,correct,note,secs) select * from (values
  ('quiz',1,'Who was the mother of Jesus?','["Martha","Mary","Ruth","Elizabeth"]'::jsonb,1,'Luke 1:30-31',15),
  ('quiz',2,'Where was Jesus born?','["Nazareth","Jerusalem","Bethlehem","Jericho"]',2,'Matthew 2:1',15),
  ('quiz',3,'What did baby Jesus sleep in?','["A manger","A basket","A boat","A cradle"]',0,'Luke 2:7',15),
@@ -100,7 +102,7 @@ create or replace function game.ranking(g text) returns table(id uuid, name text
  from game.answers a join game.players p on p.id = a.player where a.game = g group by p.id order by 6 $$;
 
 create or replace function game.ready(s jsonb, g text, k int) returns jsonb language sql stable set search_path = '' as $$
- select jsonb_build_object('ver',3,'phase','ready','game',g,'title',r.title,'kind',r.kind,'n',k,'secs',game.clock(q),
+ select jsonb_build_object('ver',3,'phase','ready','game',g,'title',r.title,'kind',r.kind,'paced',r.paced,'n',k,'secs',game.clock(q),
   'total',(select count(*) from game.questions x where x.game = g),
   'results',s->'results')
  from game.rounds r join game.questions q on q.game = r.game and q.n = k where r.game = g $$;
@@ -218,7 +220,7 @@ begin
   o := game.ready(s || jsonb_build_object('results',(s->'results') - g), g, 1);
   if o is null then raise exception 'This game has no questions yet.'; end if;
  elsif p_act = 'next' and ph = 'ready' then select * into q from game.questions where game = g and n = (s->>'n')::int;
-  o := s || jsonb_build_object('phase','open','prompt',q.prompt,'choices',q.choices,'starts',t + 3000,'ends',t + 3000 + (s->>'secs')::int * 1000); -- 3, 2, 1, so every phone shows it together
+  o := s || jsonb_build_object('phase','open','prompt',q.prompt,'image',q.image,'choices',q.choices,'starts',t + 3000,'ends',t + 3000 + (s->>'secs')::int * 1000); -- 3, 2, 1, so every phone shows it together
  elsif p_act = 'next' and ph = 'open' then select * into q from game.questions where game = g and n = (s->>'n')::int;
   o := s || jsonb_build_object('phase','reveal','correct',q.correct,'note',q.note,'counts',
    (select jsonb_agg((select count(*) from game.answers where game = q.game and n = q.n and choice = c) order by c) from generate_series(0, jsonb_array_length(q.choices)-1) c));
@@ -258,8 +260,8 @@ begin perform game.check_host(p_key); delete from game.players where id = p_id; 
 create or replace function public.host_setup(p_key text) returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
  perform game.check_host(p_key);
- return jsonb_build_object('rounds',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'kind',r.kind,'prizes',r.prizes,
-  'questions',(select coalesce(jsonb_agg(jsonb_build_object('prompt',prompt,'choices',choices,'correct',correct,'note',note,'secs',secs) order by n),'[]') from game.questions q where q.game = r.game)) order by pos) from game.rounds r));
+ return jsonb_build_object('rounds',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'kind',r.kind,'paced',r.paced,'prizes',r.prizes,
+  'questions',(select coalesce(jsonb_agg(jsonb_build_object('prompt',prompt,'choices',choices,'correct',correct,'note',note,'secs',secs,'image',image) order by n),'[]') from game.questions q where q.game = r.game)) order by pos) from game.rounds r));
 end $$;
 
 create or replace function public.host_save(p_key text, p_game text, p_items jsonb, p_prizes jsonb) returns void language plpgsql security definer set search_path = '' as $$
@@ -269,21 +271,24 @@ begin
  if (select data->>'phase' from public.live_state where id = 1) not in ('lobby','done') then raise exception 'Go back to the dashboard first. You can''t change things while a game is running.'; end if;
  if not exists (select 1 from game.rounds where game = p_game) then raise exception 'Unknown game.'; end if;
  if jsonb_array_length(p_items) not between 1 and 20 then raise exception 'Each game needs 1 to 20 questions.'; end if;
- if jsonb_typeof(p_prizes) <> 'object' or jsonb_array_length(p_prizes->'1') not between 1 and 12 then raise exception '1st place needs 1 to 12 prizes.'; end if;
- if jsonb_array_length(p_prizes->'2') > 12 or jsonb_array_length(p_prizes->'3') > 12 then raise exception 'A wheel can have at most 12 prizes.'; end if;
+ if jsonb_typeof(p_prizes) <> 'object' or jsonb_array_length(p_prizes->'1') > 12 or jsonb_array_length(p_prizes->'2') > 12 or jsonb_array_length(p_prizes->'3') > 12 then raise exception 'A wheel can have at most 12 prizes.'; end if;
  delete from game.questions where game = p_game;
  for q in select * from jsonb_array_elements(p_items) loop i := i + 1;
-  if trim(q->>'prompt') = '' or jsonb_array_length(q->'choices') not between 2 and 4 or (q->>'correct')::int not between 0 and jsonb_array_length(q->'choices') - 1
+  if trim(q->>'prompt') = '' or jsonb_array_length(q->'choices') not between 2 and 5 or (q->>'correct')::int not between 0 and jsonb_array_length(q->'choices') - 1
    then raise exception 'Question % needs a question, at least 2 answers and a right answer.', i; end if;
-  insert into game.questions values (p_game, i, q->>'prompt', q->'choices', (q->>'correct')::int, coalesce(q->>'note',''), least(60, greatest(5, (q->>'secs')::int)));
+  if coalesce(q->>'image','') !~ '^(/img/[a-z0-9-]+\.(svg|png|jpg))?$' then raise exception 'Question % has a picture that can''t be used.', i; end if;
+  insert into game.questions(game,n,prompt,choices,correct,note,secs,image) values (p_game, i, q->>'prompt', q->'choices', (q->>'correct')::int, coalesce(q->>'note',''), least(60, greatest(5, (q->>'secs')::int)), coalesce(q->>'image',''));
  end loop;
  update game.rounds set prizes = p_prizes where game = p_game;
 end $$;
 
+create or replace function public.host_pace(p_key text, p_game text, p_on boolean) returns void language plpgsql security definer set search_path = '' as $$
+begin perform game.check_host(p_key); update game.rounds set paced = p_on where game = p_game; end $$;
+
 revoke execute on all functions in schema game from public, anon, authenticated;
 revoke execute on function public.game_state(), public.join_game(text), public.send_answer(uuid,int), public.my_status(uuid), public.spin_wheel(uuid), public.host_view(text), public.host_board(text,text),
- public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb) from public;
+ public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean) from public;
 grant execute on function public.game_state(), public.join_game(text), public.send_answer(uuid,int), public.my_status(uuid), public.spin_wheel(uuid), public.host_view(text), public.host_board(text,text),
- public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb) to anon, authenticated;
+ public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean) to anon, authenticated;
 
 select host_code as "YOUR HOST CODE" from game.settings;

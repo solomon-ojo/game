@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Games dashboard</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;900&display=swap"><link rel="stylesheet" href="style.css">
 <style>header{background:var(--deep);padding:10px max(16px,3vw);display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;font-weight:900}
-header span:first-child{font-size:20px}footer{padding:12px max(16px,3vw) 20px;max-width:1180px;margin:0 auto;width:100%}footer .row button:not(.go){font-size:15px}
+header span:first-child{font-size:20px}footer{position:sticky;bottom:0;background:var(--red);padding:12px max(16px,3vw) 20px;max-width:1180px;margin:0 auto;width:100%}footer .row button:not(.go){font-size:15px}
 .lob{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px 48px;align-items:center;text-align:left;width:100%}#qr{background:#fff;border-radius:22px;padding:16px}#qr svg{display:block;width:100%;height:auto}
 .url{font:400 clamp(22px,3.6vw,42px)/1.1 "Lilita One",sans-serif;color:var(--gold);overflow-wrap:anywhere}@media(max-width:640px){.lob{grid-template-columns:minmax(0,1fr)}#qr{max-width:220px}}
 .dash{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);gap:24px;align-items:start;margin-top:18px}@media(max-width:860px){.dash{grid-template-columns:minmax(0,1fr)}}
@@ -25,9 +25,11 @@ function count(){$('ct').textContent=G?.phase=='open'?`${H.answered} of ${H.play
 async function look(){H=await rpc('host_view',{p_key:key});count();
 // an earlier setup.sql had a one-prize-per-person rule: switch it off
 if(H.one_prize)rpc('host_act',{p_key:key,p_v:V,p_act:'one_prize',p_arg:'off'}).catch(()=>{})}
-async function watch(){if(key&&G)try{await look();if(G.phase=='open'&&H.players&&H.answered>=H.players&&auto!=V){auto=V;setTimeout(()=>G.phase=='open'&&auto==V&&next(),600)}}catch{}setTimeout(watch,G?.phase=='open'?1000:2500)}
+// teacher-led games: nothing moves on until the host presses the button
+function say(){const p=$('pc_');if(p)p.textContent=G.ends<=now()?"Time's up. Show the answer when you're ready.":H.players&&H.answered>=H.players?"Everyone has answered. Show the answer when you're ready.":''}
+async function watch(){if(key&&G)try{await look();if(G.phase=='open'&&G.paced)say();else if(G.phase=='open'&&H.players&&H.answered>=H.players&&auto!=V){auto=V;setTimeout(()=>G.phase=='open'&&auto==V&&next(),600)}}catch{}setTimeout(watch,G?.phase=='open'?1000:2500)}
 window.onCount=()=>beep(600,.12);
-window.onTick=l=>{const c=Math.ceil(l/1000);if(c<lastS&&c<=5&&c>0)beep(700,.09);lastS=c;if(l<=0&&auto!=V){auto=V;setTimeout(()=>G.phase=='open'&&next(),900)}};
+window.onTick=l=>{const c=Math.ceil(l/1000);if(c<lastS&&c<=5&&c>0)beep(700,.09);lastS=c;if(l<=0&&G.paced){say();if(auto!=V){auto=V;chime()}return}if(l<=0&&auto!=V){auto=V;setTimeout(()=>G.phase=='open'&&next(),900)}};
 const btn=(t,a,dis=false)=>{$('go').hidden=!t;$('go').textContent=t||'';$('go').disabled=dis;goAct=a},alt=(t,f)=>{$('alt').hidden=!t;$('alt').textContent=t||'';$('alt').onclick=f};
 const list=(b,g)=>b.length?`<ol class="all">${b.map(x=>`<li><span class="p">${nth(x.pos)}</span><span>${esc(x.name)}${(w=>w?` <small>${w.prize?'won: '+esc(w.prize):nth(w.place)+' place wheel'}</small>`:'')(G.results[g]?.winners.find(w=>w.id==x.id))}</span><small>${x.correct} right${x.ms==null?'':` in ${(x.ms/1000).toFixed(1)}s`}</small><span>${x.score}</span></li>`).join('')}</ol>`:'<p>Nobody has played this game yet.</p>';
 const PL=[1,2,3],waitingWheels=g=>(G.results[g.game]?.winners||[]).filter(w=>!w.prize&&g.prizes[w.place]?.length).length,wheelText=n=>n==1?'Spin the last wheel':`Spin the wheels (${n})`;
@@ -44,7 +46,7 @@ scrollTo(0,0);view='home';$('home').hidden=!['finish','wheel'].includes(g.phase)
 const top=g.total?`<div class="top"><h2>${esc(g.title)}</h2><div class="row"><b>${g.n} of ${g.total}</b>${g.phase=='open'?'<span class="secs" id="secs" role="timer"></span>':''}</div></div>`:'',w=g.results[g.game];
 if(g.phase=='ready'){app.innerHTML=top+`<div class="mid"><div class="card" style="min-height:40vh">${hidden_(g)}</div></div>`;return btn('Start the clock',next)}
 if(waiting(g,draw)){btn('');app.innerHTML=`<div class="top"><h2>${esc(g.title)}</h2><b>${g.n} of ${g.total}</b></div>`+count_;return}
-if(g.phase=='open'||g.phase=='reveal'){const r=g.phase=='reveal';app.innerHTML=top+`<div class="card">${prompt_(g)}<div class="opts">${g.choices.map((c,i)=>`<div class="${r?i==g.correct?'yes':'no':''}"><b>${'ABCD'[i]}</b>${esc(c)}${r?`<em>${g.counts[i]}</em>`:''}</div>`).join('')}</div>${r&&g.note?`<p class="big" style="font-size:24px">${esc(g.note)}</p>`:''}</div>${r?'':'<div class="bar"><i id="bar"></i></div>'}`;if(r)chime();return btn(r?g.n<g.total?'Next question':'See who won':'Show the answer',next)}
+if(g.phase=='open'||g.phase=='reveal'){const r=g.phase=='reveal';app.innerHTML=top+`<div class="${cardClass(g)}">${prompt_(g)}<div class="${optsClass(g)}">${g.choices.map((c,i)=>`<div class="${r?i==g.correct?'yes':'no':''}"><b>${'ABCDE'[i]}</b>${esc(c)}${r?`<em>${g.counts[i]}</em>`:''}</div>`).join('')}</div>${r&&g.note?`<p class="big" style="font-size:24px">${esc(g.note)}</p>`:''}</div>${r?'':'<div class="bar"><i id="bar"></i></div><p id="pc_" class="gold" style="text-align:center;font-weight:900;font-size:20px;min-height:1.5em"></p>'}`;if(r)chime();return btn(r?g.n<g.total?'Next question':'See who won':'Show the answer',next)}
 const G_=H.games.find(x=>x.game==g.game),n_=G_?waitingWheels(G_):0;
 if(g.phase=='finish'){const ws=w.winners,p=k=>{const x=ws.find(y=>y.place==k);return x?`<div class="a${k}"><b>${nth(k)}</b>${esc(x.name)}</div>`:'<span></span>'};app.innerHTML=`<div class="mid" style="justify-content:flex-start"><h2>${esc(g.title)}</h2>${ws.length?`<h1 class="gold">${ws.some(x=>x.place==1)?esc(ws.find(x=>x.place==1).name)+' wins!':'Winners'}</h1><div class="pod">${p(2)}${p(1)}${p(3)}</div>`:'<h1>No winners this time</h1>'}<div id="bd" style="width:100%"></div></div>`;if(ws.length){party();chime()}
 n_?btn(wheelText(n_),()=>act('wheel')):btn('Back to the dashboard',()=>act('home'));$('home').hidden=!n_;return board(g.game,$('bd'))}

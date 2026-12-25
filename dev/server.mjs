@@ -1,10 +1,10 @@
 // local test copy of Supabase: same SQL, same calls
 import {PGlite} from '@electric-sql/pglite';import http from 'http';import fs from 'fs';
 const db=new PGlite();await db.exec("create role anon;create role authenticated;create publication supabase_realtime;");
-const sql=fs.readFileSync('supabase/setup.sql','utf8');
+const sql=fs.readFileSync(process.env.SQL||'supabase/setup.sql','utf8');
 // FROM=old-setup.sql starts from an earlier version; opening /upgrade then runs the current one
 if(process.env.FROM){await db.exec(fs.readFileSync(process.env.FROM,'utf8'))}else await db.exec(sql);const r=await db.exec(process.env.FROM?fs.readFileSync(process.env.FROM,'utf8'):sql);export const code=r.at(-1).rows[0]['YOUR HOST CODE'];fs.writeFileSync('dev/.host-code',code);
-const T={html:'text/html',js:'text/javascript',css:'text/css'},h={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
+const T={svg:'image/svg+xml',html:'text/html',js:'text/javascript',css:'text/css'},h={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
 let chain=Promise.resolve();
 http.createServer((q,s)=>{const u=new URL(q.url,'http://x');if(q.method=='OPTIONS'){s.writeHead(204,h);return s.end()}
 if(u.pathname=='/upgrade')return chain=chain.then(async()=>{await db.exec('reset role');const r=await db.exec(sql);s.end(r.at(-1).rows[0]['YOUR HOST CODE'])});

@@ -34,6 +34,8 @@ Only the dashboard shows the leaderboards. Each player sees their own position. 
 
 **Start over** clears all players and scores, so use it after a practice run.
 
+On `/edit` you can tick **I decide when to show each answer** for a game. The clock still counts, but the answer waits for the host, which suits questions you want to discuss. A question can have 2 to 5 answers and a picture from `public/img`.
+
 ## Updating
 
 After changing `supabase/setup.sql`, run the whole file again in the Supabase SQL Editor. Your questions, prizes and host code are kept. `public/old` holds the previous version of the pages. The site uses it only until the new `setup.sql` has been run.
