@@ -68,7 +68,12 @@ try:
   h.click('[data-g="quiz"] [data-v]');h.wait_for_selector('.all li');shot(h,'board');ok('leaderboard shows everyone',len(h.query_selector_all('.all li'))==4);h.click('#home')
   ps[1].wait_for_selector('.mine');shot(ps[1],'p_home');print('     Ben sees:',ps[1].inner_text('.mine').replace('\n',' | '))
   B=rpc('host_board',{'p_key':code,'p_game':'quiz'});ok('speed decides between equal right answers',[r['correct'] for r in B]==[2,2,2,2] and [r['ms'] for r in B]==sorted(r['ms'] for r in B),[(r['name'],r['correct'],r['score'],r['ms']) for r in B])
-  a=h.locator('[data-g="quiz"] [data-again]');a.click();a.click();h.wait_for_selector('#go:has-text("Start the clock")');h.click('#end');h.wait_for_selector('text=No winner this time');ok('play again clears that game only',len(rpc('host_board',{'p_key':code,'p_game':'emojis'}))==4);h.click('#go')
+  for g in ['quiz','emojis','carols']:
+    c=f'[data-g="{g}"] ';h.click(c+'[data-again]');h.wait_for_selector(c+'[data-cancel]')
+    if g=='quiz':shot(h,'again');h.click(c+'[data-cancel]');h.wait_for_selector(c+'[data-again]');ok('cancel keeps the scores',len(rpc('host_board',{'p_key':code,'p_game':g}))==4);h.click(c+'[data-again]')
+    h.click(c+'[data-a="start"]');h.wait_for_selector('#go:has-text("Start the clock")');T=h.inner_text('.top h2');h.click('#go');h.wait_for_selector('.opts');ps[0].wait_for_selector('.opts button');ok('play again opens the game: '+T,'1 of' in h.inner_text('.top') and rpc('host_board',{'p_key':code,'p_game':g})==[])
+    if g!='carols':h.click('#end');h.wait_for_selector('text=No winner this time');h.click('#go');h.wait_for_selector('.gm')
+  h.click('#end');h.wait_for_selector('text=No winner this time');h.click('#go')
   h.wait_for_selector('.gm');h.click('text=Show the join screen');h.wait_for_selector('#qr svg');h.click('#home');h.click('text=Say goodbye');ps[0].wait_for_selector('text=Merry Christmas');ok('goodbye',True,ps[0].inner_text('#app').replace('\n',' '))
   h.wait_for_selector('.gm');h.click('#reset');h.click('#reset');ps[0].wait_for_selector('#nm');ok('start over',True);ok('no page errors',not er,er)
 finally: sv.kill()
