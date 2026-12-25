@@ -1,4 +1,4 @@
-# Christmas games
+# AGBC Christmas Games
 
 A live game for an online church service. People join on their phones, play three games (a quiz, guess the emojis, complete the carol), and each winner spins a prize wheel.
 
