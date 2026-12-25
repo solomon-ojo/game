@@ -105,7 +105,7 @@ try:
     h.wait_for_selector('#wt:has-text("press SPIN")');x=ps[who];only=True
     if phone:x.wait_for_selector('#sp:not([hidden])');only=[i for i,q in enumerate(ps) if q.is_visible('#sp')]==[who];x.click('#sp')
     else:h.click('#go')
-    h.wait_for_selector('#go:not([disabled]):has-text("Back to the dashboard")',timeout=15000);w=h.inner_text('#wt');ok(f'{g}: one wheel, winner only',only and any(w.endswith(p+'!') for p in GF),w);won.append(next(p for p in GF if w.endswith(p+'!')));V=rpc('host_view',{'p_key':code});rest=list(GF);[rest.remove(x) for x in won];ok('that gift is off the wheel',V['left']==rest or sorted(V['left'])==sorted(rest),len(V['left']));shot(h,'wheel');h.click('#go')
+    h.wait_for_selector('#go:not([disabled]):has-text("Back to the dashboard")',timeout=15000);w=h.inner_text('#wt');ok(f'{g}: one wheel, winner only',only and any(w.endswith(p+'!') for p in GF),w);won.append(next(p for p in GF if w.endswith(p+'!')));V=rpc('host_view',{'p_key':code});ok('gift stays on the wheel after one win',V['left']==[p for p in GF if won.count(p)<2*GF.count(p)],len(V['left']));shot(h,'wheel');h.click('#go')
   h.click('#go');spin('emojis',0)
   h.wait_for_selector('[data-g="emojis"] li');shot(h,'dash1');ok('dashboard shows the winner',len(h.query_selector_all('[data-g="emojis"] li'))==1 and not h.is_visible('[data-g="emojis"] [data-a="wheel"]'),h.inner_text('[data-g="emojis"] ul'))
   ps[0].wait_for_selector('.mine');ok('winner sees own gift','You won:' in ps[0].inner_text('.mine') and 'You won' not in ps[1].inner_text('#app'))

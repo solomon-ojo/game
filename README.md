@@ -26,7 +26,7 @@ Try it with two or three phones before the service.
 2. Press **Show the join screen**. People scan the code or type the link, then enter their name.
 3. On the dashboard, press **Play** on any game, in any order. During a game, keep pressing the yellow button (the space bar works too).
    The question and its answers stay hidden until you start the clock, then appear together after 3, 2, 1. Long questions get extra seconds.
-4. Each game ends with a winner and a leaderboard. The winner spins that game's wheel by pressing SPIN on their own phone. All games share one gift list, set on `/edit`. A gift comes off the wheel once it is won.
+4. Each game ends with a winner and a leaderboard. The winner spins that game's wheel by pressing SPIN on their own phone. All games share one gift list, set on `/edit`. Every gift has the same chance and can be won 2 times before it comes off the wheel.
 
 A right answer is worth 1000 points at once, falling to 500 at the end of the clock. If two players have equal points, the shorter total time on right answers wins.
 

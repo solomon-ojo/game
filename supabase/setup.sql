@@ -122,11 +122,11 @@ create or replace function game.finish(s jsonb, g text) returns jsonb language s
   'results',(s->'results') || jsonb_build_object(g,jsonb_build_object('skipped','[]'::jsonb,'winners',
    (select coalesce(jsonb_agg(jsonb_build_object('place',k.pos,'id',k.id,'name',k.name) order by k.pos),'[]') from game.ranking(g) k where k.score > 0 and k.pos = 1)))) $$;
 
--- gifts still on the wheel: once a gift is won it comes off. To give the same gift twice, list it twice
+-- gifts still on the wheel: each gift can be won 2 times, then it comes off. A gift listed twice has two slices and twice the chance
 create or replace function game.gifts_left(s jsonb) returns jsonb language sql stable set search_path = '' as $$
- select coalesce(jsonb_agg(x.p order by x.o),'[]') from (select e.p, e.o, row_number() over (partition by e.p order by e.o) rn
+ select coalesce(jsonb_agg(x.p order by x.o),'[]') from (select e.p, e.o, count(*) over (partition by e.p) listed
   from game.settings, jsonb_array_elements_text(gifts) with ordinality e(p,o)) x
- where x.rn > (select count(*) from jsonb_each(s->'results') r, jsonb_array_elements(r.value->'winners') w where w->>'prize' = x.p) $$;
+ where (select count(*) from jsonb_each(s->'results') r, jsonb_array_elements(r.value->'winners') w where w->>'prize' = x.p) < 2 * x.listed $$;
 
 -- one wheel per game: only the winner spins
 create or replace function game.next_place(s jsonb, g text) returns int language sql stable set search_path = '' as $$
