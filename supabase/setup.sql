@@ -18,6 +18,8 @@ create table if not exists game.answers(player uuid references game.players on d
 alter table game.rounds add column if not exists prizes jsonb not null default '[]';
 alter table game.rounds add column if not exists paced boolean not null default false; -- true: the host decides when to show the answer
 alter table game.questions add column if not exists image text not null default '';
+alter table game.questions add column if not exists typed boolean; -- true: type the answer, false: pick an option, empty: as the game is set
+alter table game.rounds add column if not exists hidden boolean not null default false; -- kept, but not shown on the dashboard
 alter table game.settings add column if not exists gifts jsonb; -- one gift list for every game
 alter table game.answers add column if not exists said text not null default ''; -- what the player typed
 
@@ -99,7 +101,7 @@ begin if not exists (select 1 from game.settings where host_code = upper(trim(p_
 
 -- seconds on the clock: the question's own time, plus 1 second for every 12 letters over 60 in the question and answers
 create or replace function game.clock(q game.questions) returns int language sql stable set search_path = '' as $$
- select case when r.typed then q.secs else least(90, q.secs + greatest(0, ceil((case when r.kind = 'emoji' then 0 else char_length(q.prompt) end
+ select case when coalesce(q.typed, r.typed) then q.secs else least(90, q.secs + greatest(0, ceil((case when q.prompt !~ '[A-Za-z]' then 0 else char_length(q.prompt) end
   + (select sum(char_length(c)) from jsonb_array_elements_text(q.choices) c) - 60) / 12.0)::int)) end from game.rounds r where r.game = q.game $$;
 
 -- everyone who answered in one game, best first. Quick right answers earn more points; equal points go to
@@ -111,7 +113,7 @@ create or replace function game.ranking(g text) returns table(id uuid, name text
  from game.answers a join game.players p on p.id = a.player where a.game = g group by p.id order by 6 $$;
 
 create or replace function game.ready(s jsonb, g text, k int) returns jsonb language sql stable set search_path = '' as $$
- select jsonb_build_object('ver',3,'phase','ready','game',g,'title',r.title,'kind',r.kind,'paced',r.paced,'typed',r.typed,'n',k,'secs',game.clock(q),
+ select jsonb_build_object('ver',3,'phase','ready','game',g,'title',r.title,'kind',case when q.prompt !~ '[A-Za-z]' then 'emoji' else 'text' end,'paced',r.paced,'typed',coalesce(q.typed, r.typed),'n',k,'secs',game.clock(q),
   'total',(select count(*) from game.questions x where x.game = g),
   'results',s->'results')
  from game.rounds r join game.questions q on q.game = r.game and q.n = k where r.game = g $$;
@@ -226,7 +228,7 @@ begin
   'names',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) order by joined desc),'[]') from game.players),
   'answered',(select count(*) from game.answers where game = s->>'game' and n = (s->>'n')::int),
   'games',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'questions',(select count(*) from game.questions q where q.game = r.game),
-    'prizes',jsonb_build_object('1',game.gifts_left(s)),'played',(select count(distinct player) from game.answers a where a.game = r.game)) order by r.pos) from game.rounds r));
+    'prizes',jsonb_build_object('1',game.gifts_left(s)),'played',(select count(distinct player) from game.answers a where a.game = r.game)) order by r.pos) from game.rounds r where not r.hidden));
 end $$;
 
 create or replace function public.host_board(p_key text, p_game text) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -315,7 +317,7 @@ create or replace function public.host_setup(p_key text) returns jsonb language 
 begin
  perform game.check_host(p_key);
  return jsonb_build_object('gifts',(select gifts from game.settings),'rounds',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'kind',r.kind,'paced',r.paced,'typed',r.typed,'prizes',r.prizes,
-  'questions',(select coalesce(jsonb_agg(jsonb_build_object('prompt',prompt,'choices',choices,'correct',correct,'note',note,'secs',secs,'image',image) order by n),'[]') from game.questions q where q.game = r.game)) order by pos) from game.rounds r));
+  'questions',(select coalesce(jsonb_agg(jsonb_build_object('prompt',prompt,'choices',choices,'correct',correct,'note',note,'secs',secs,'image',image,'typed',coalesce(q.typed, r.typed)) order by n),'[]') from game.questions q where q.game = r.game)) order by pos) from game.rounds r where not r.hidden));
 end $$;
 
 create or replace function public.host_save(p_key text, p_game text, p_items jsonb, p_prizes jsonb) returns void language plpgsql security definer set search_path = '' as $$
@@ -331,7 +333,7 @@ begin
   if trim(q->>'prompt') = '' or jsonb_array_length(q->'choices') not between 2 and 5 or (q->>'correct')::int not between 0 and jsonb_array_length(q->'choices') - 1
    then raise exception 'Question % needs a question, at least 2 answers and a right answer.', i; end if;
   if coalesce(q->>'image','') !~ '^(/img/[a-z0-9-]+\.(svg|png|jpg))?$' then raise exception 'Question % has a picture that can''t be used.', i; end if;
-  insert into game.questions(game,n,prompt,choices,correct,note,secs,image) values (p_game, i, q->>'prompt', q->'choices', (q->>'correct')::int, coalesce(q->>'note',''), least(60, greatest(5, (q->>'secs')::int)), coalesce(q->>'image',''));
+  insert into game.questions(game,n,prompt,choices,correct,note,secs,image,typed) values (p_game, i, q->>'prompt', q->'choices', (q->>'correct')::int, coalesce(q->>'note',''), least(60, greatest(5, (q->>'secs')::int)), coalesce(q->>'image',''), (q->>'typed')::boolean);
  end loop;
  update game.rounds set prizes = p_prizes where game = p_game;
 end $$;
