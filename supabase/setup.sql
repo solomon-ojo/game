@@ -68,7 +68,7 @@ do $$ begin
  if not exists (select 1 from information_schema.columns where table_schema = 'game' and table_name = 'rounds' and column_name = 'typed') then
   alter table game.rounds add column typed boolean not null default false;
   update game.rounds set typed = true where game = 'emojis';
-  update game.questions set secs = 25 where game = 'emojis' and secs = 15;
+  update game.questions set secs = 30 where game = 'emojis' and secs = 15;
  end if; end $$;
 
 -- Update from the first version: share the prizes out so each game has its own, and clear practice scores.
