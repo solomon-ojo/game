@@ -11,12 +11,16 @@ const toOld=()=>location.replace('/old'+(location.pathname=='/'?'':location.path
 
 /* live state: realtime push, with polling as a safety net */
 let G=null,V=0,off=0;const now=()=>Date.now()+off;
-function live(onState){if(!sb)return;let up=false;
+function live(onState){if(!sb)return;let good=false; // true only while pushes really arrive before our own checks
 const take=(v,d)=>{if(d.ver!==2)return toOld();if(v>V){V=v;G=d;onState(G)}};
-const pull=async()=>{const t=Date.now();try{const r=await rpc('game_state'),n=Date.now();if(n-t<1500||!V)off=r.now-(t+n)/2;take(r.v,r.data)}catch{}};
-const loop=async()=>{await pull();setTimeout(loop,up?5000:1200)};loop();
-sb.channel('live').on('postgres_changes',{event:'UPDATE',schema:'public',table:'live_state'},p=>p.new?.data?take(p.new.v,p.new.data):pull()).subscribe(s=>{up=s=='SUBSCRIBED';if(up)pull()});
+const pull=async()=>{const t=Date.now();try{const r=await rpc('game_state'),n=Date.now();if(n-t<1500||!V)off=r.now-(t+n)/2;if(r.v>V&&V)good=false;take(r.v,r.data)}catch{}};
+const loop=async()=>{await pull();setTimeout(loop,good?3000:800)};loop();
+sb.channel('live').on('postgres_changes',{event:'UPDATE',schema:'public',table:'live_state'},p=>{if(p.new?.data){if(p.new.v>V)good=true;take(p.new.v,p.new.data)}else pull()}).subscribe(s=>{if(s=='SUBSCRIBED')pull();else good=false});
 addEventListener('visibilitychange',()=>document.hidden||pull());window.pull=pull}
+
+/* after an update to the site, open pages load the new version by themselves between questions */
+let build=null;async function fresh(){try{const t=(await(await fetch('/build.txt',{cache:'no-store'})).text()).trim();if(build==null)build=t;else if(t!=build)location.reload()}catch{}}fresh();
+setInterval(()=>{if(['lobby','done'].includes(G?.phase)&&!document.querySelector('input:focus'))fresh()},20000);
 
 /* clock: fills #secs and #bar while a question is open */
 setInterval(()=>{if(G?.phase!='open')return;const w=G.starts-now();if(w>0){const c=$('cd'),t=String(Math.ceil(w/1000));if(c&&c.textContent!=t){c.textContent=t;window.onCount?.()}return}if(!$('secs'))return;const l=Math.max(0,G.ends-now());$('secs').textContent=Math.ceil(Math.min(l,G.secs*1000)/1000);$('bar').style.width=Math.min(100,l/G.secs/10)+'%';window.onTick?.(l)},100);

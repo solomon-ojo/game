@@ -38,6 +38,8 @@ Only the dashboard shows the leaderboards. Each player sees their own position. 
 
 After changing `supabase/setup.sql`, run the whole file again in the Supabase SQL Editor. Your questions, prizes and host code are kept. `public/old` holds the first version of the pages. The site uses it only until the new `setup.sql` has been run, so it can be deleted after that.
 
+After changing the pages, raise the number in `public/build.txt`. Phones and the dashboard that are already open then load the new version by themselves between games.
+
 ## How it is built
 
 Plain HTML and JavaScript with no build step. Supabase holds the questions, checks the answers and keeps the scores, so players can't see an answer before it is shown. Screens update through Supabase Realtime and also check for changes every few seconds in case the connection drops.

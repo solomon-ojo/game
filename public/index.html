@@ -7,10 +7,10 @@ let tok=store.get('xg-token'),me=null,sent=null,busy=false,seen='';
 const app=$('app'),mid=h=>app.innerHTML=`<div class="mid">${h}</div>`;
 function join(msg=''){if($('nm'))return;mid(`<h1>Christmas games</h1><p>Type your name to join.</p><form id="jf" style="width:min(100%,380px);display:grid;gap:12px"><input id="nm" maxlength="20" autocomplete="off" placeholder="Your name" aria-label="Your name"><button class="go">Join</button><p class="err" id="er" role="alert">${esc(msg)}</p></form>`);
 $('jf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const r=await rpc('join_game',{p_name:$('nm').value});tok=r.token;store.set('xg-token',tok);app.innerHTML='';refresh()}catch(x){$('er').textContent=x.message;b.disabled=false}}}
-let ask=0;async function refresh(){const n=++ask;if(!tok)return join();let m;try{m=await rpc('my_status',{p_token:tok})}catch{return setTimeout(()=>n==ask&&refresh(),1500)}if(n!=ask)return;if(!m){tok=null;me=null;store.set('xg-token',null);return join()}me=m;draw()}
+let ask=0;async function refresh(){const n=++ask;if(!tok)return join();let m;const k=G?.game+'-'+G?.n;try{m=await rpc('my_status',{p_token:tok})}catch{return setTimeout(()=>n==ask&&refresh(),1500)}if(n!=ask)return;if(!m){tok=null;me=null;store.set('xg-token',null);return join()}m.k=k;me=m;draw()}
 async function pick(i){if(busy||sent!=null)return;busy=true;sent=i;draw();try{await rpc('send_answer',{p_token:tok,p_choice:i})}catch(x){sent=null;draw();if($('st'))$('st').textContent=x.message}busy=false}
 const mine=()=>me.games.length?`<div class="mine"><h3>Your results</h3>${me.games.map(g=>`<div><b>${esc(g.title)}</b><span>${nth(g.pos)} of ${g.of} · ${g.score} points${g.won?g.prize?` · You won: ${esc(g.prize)}`:' · You won!':''}</span></div>`).join('')}</div>`:'';
-function draw(){const g=G;if(!g||!me)return;const q=g.game+'-'+g.n+'-'+g.phase.replace(/reveal/,'open');if(q!=seen){seen=q;if(g.phase!='reveal')sent=null}if(me.choice!=null&&g.phase!='ready')sent=me.choice;
+function draw(){const g=G;if(!g||!me)return;const q=g.game+'-'+g.n+'-'+g.phase.replace(/reveal/,'open');if(q!=seen){seen=q;if(g.phase!='reveal')sent=null}if(me.choice!=null&&me.k==g.game+'-'+g.n&&g.phase!='ready')sent=me.choice;
 const top=`<div class="top"><b>${esc(me.name)}</b><b>${g.total?`${g.n} of ${g.total}`:''}</b></div>`;
 if(g.phase=='lobby')return mid(me.games.length?`<h1>Well played, ${esc(me.name)}!</h1><p>Keep this page open. Another game may start soon.</p>${mine()}`:`<h1>You're in, ${esc(me.name)}!</h1><p>Keep this page open. The game starts soon.</p>`);
 if(g.phase=='ready')return app.innerHTML=top+`<div class="mid"><h2>${esc(g.title)}</h2><div class="card">${hidden_(g)}</div></div>`;
@@ -23,5 +23,5 @@ if(!g.spin){drawWheel(v,g.prizes);$('wt').textContent=me.winner?`${me.name}, it'
 else{$('wt').textContent='Spinning…';playSpin(v,g.spin,()=>{$('wt').textContent=me.winner?`You won: ${w.prize}!`:`${w.name} won: ${w.prize}`;if(me.winner)party()})}return}
 const prizes=me.games.filter(x=>x.prize);mid(`<h1>Merry Christmas, ${esc(me.name)}!</h1><p>${prizes.length?"We'll contact you about your gift.":'Thank you for playing.'}</p>${mine()}`)}
 app.onclick=e=>{const b=e.target.closest('[data-i]');if(b)pick(+b.dataset.i)};
-live(()=>{if($('nm'))return;refresh()});
+live(()=>{if($('nm'))return;if(me&&G.phase=='open'&&now()<G.starts)draw();refresh()}); // show 3, 2, 1 at once, without waiting for anything else
 </script></body></html>
