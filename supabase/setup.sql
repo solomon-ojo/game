@@ -162,13 +162,22 @@ create or replace function public.game_state() returns jsonb language sql volati
 $$ select jsonb_build_object('v',v,'data',data,'now',game.ms()) from public.live_state where id = 1 $$;
 
 create or replace function public.join_game(p_name text) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare nm text := left(trim(regexp_replace(coalesce(p_name,''), '\s+', ' ', 'g')), 20); base text; i int := 1; r game.players;
+declare nm text := left(trim(regexp_replace(coalesce(p_name,''), '\s+', ' ', 'g')), 20); base text; i int := 1; r game.players; s jsonb;
 begin
  if nm = '' then raise exception 'Please type your name.'; end if;
  if (select count(*) from game.players) >= 500 then raise exception 'The game is full.'; end if;
  base := nm;
  while exists (select 1 from game.players where lower(name) = lower(nm)) loop i := i + 1; nm := left(base,17) || ' ' || i; end loop;
  insert into game.players(name) values (nm) returning * into r;
+ -- the host typed this name for the wheel before the person joined: give them the spin
+ select data into s from public.live_state where id = 1;
+ if s->>'phase' = 'wheel' and s->>'game' = 'wheel' and s->'spin' = 'null'::jsonb then
+  select data into s from public.live_state where id = 1 for update;
+  if s->>'phase' = 'wheel' and s->>'game' = 'wheel' and s->'spin' = 'null'::jsonb and exists (select 1 from jsonb_array_elements(s->'results'->'wheel'->'winners') w
+    where w->>'place' = s->>'place' and w->>'id' is null and lower(w->>'name') = lower(r.name)) then
+   update public.live_state set v = v + 1, data = game.set_winner(s, 'wheel', (s->>'place')::int, jsonb_build_object('id',r.id,'name',r.name)) where id = 1;
+  end if;
+ end if;
  return jsonb_build_object('token',r.token,'name',r.name);
 end $$;
 
@@ -305,7 +314,7 @@ begin
   s := jsonb_set(s, '{results}', game.tidy(s->'results'));
   if jsonb_array_length(game.gifts_left(s)) = 0 then raise exception 'There are no gifts left on the wheel.'; end if;
   select coalesce(max((w->>'place')::int),0) + 1 into pl from jsonb_array_elements(coalesce(s->'results'->'wheel'->'winners','[]')) w;
-  select jsonb_build_object('place',pl,'id',p.id,'name',p.name) into nx from game.players p where p.id::text = p_arg;
+  select jsonb_build_object('place',pl,'id',p.id,'name',p.name) into nx from game.players p where p.id::text = p_arg or lower(p.name) = lower(trim(p_arg)) limit 1;
   nx := coalesce(nx, jsonb_build_object('place',pl,'id',null,'name',coalesce(nullif(left(trim(p_arg),30),''),'Our winner')));
   o := jsonb_build_object('ver',3,'phase','wheel','game','wheel','title','Spin the wheel','place',pl,'prizes',game.gifts_left(s),'spin',null,
    'results',(s->'results') || jsonb_build_object('wheel',jsonb_build_object('skipped','[]'::jsonb,'winners',coalesce(s->'results'->'wheel'->'winners','[]') || jsonb_build_array(nx))));
