@@ -88,6 +88,31 @@ do $$ begin
   delete from game.answers where true;
   update public.live_state set v = v + 1, data = '{"ver":3,"phase":"lobby","results":{}}' where id = 1;
  end if; end $$;
+-- Winners list: every gift won is written down here by itself, and Start over does not clear it
+do $$ begin
+ if to_regclass('game.winners') is null then
+  create table game.winners(id bigint generated always as identity primary key, at timestamptz not null default now(), game text not null, title text not null, name text not null, prize text);
+  alter table game.winners enable row level security;
+  -- people who have already won
+  insert into game.winners(game,title,name,prize) select k, coalesce((select title from game.rounds where game = k),'Spin the wheel'), w->>'name', w->>'prize'
+   from public.live_state, jsonb_each(coalesce(data->'results','{}')) e(k,r), jsonb_array_elements(coalesce(r->'winners','[]')) w where w ? 'prize';
+ end if; end $$;
+revoke all on game.winners from public, anon, authenticated;
+create or replace function game.log_winners() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+ -- a gift was just won
+ insert into game.winners(game,title,name,prize) select k, coalesce((select title from game.rounds where game = k),'Spin the wheel'), w->>'name', w->>'prize'
+  from jsonb_each(coalesce(new.data->'results','{}')) e(k,r), jsonb_array_elements(coalesce(r->'winners','[]')) w
+  where w ? 'prize' and not exists (select 1 from jsonb_array_elements(coalesce(old.data->'results'->k->'winners','[]')) o where o->>'place' = w->>'place' and o ? 'prize');
+ -- a winner who never spun is cleared: keep the name
+ insert into game.winners(game,title,name,prize) select k, coalesce((select title from game.rounds where game = k),'Spin the wheel'), w->>'name', null
+  from jsonb_each(coalesce(old.data->'results','{}')) e(k,r), jsonb_array_elements(coalesce(r->'winners','[]')) w
+  where k <> 'wheel' and w->>'place' = '1' and not w ? 'prize' and not coalesce(new.data->'results','{}') ? k;
+ return null;
+end $$;
+drop trigger if exists log_winners on public.live_state;
+create trigger log_winners after update on public.live_state for each row execute function game.log_winners();
+
 drop function if exists public.host_next(text,bigint,text);
 drop function if exists public.host_save(text,text,jsonb);
 drop function if exists game.board(jsonb);
@@ -245,7 +270,7 @@ create or replace function public.host_view(p_key text) returns jsonb language p
 declare s jsonb;
 begin
  perform game.check_host(p_key); select data into s from public.live_state where id = 1;
- return jsonb_build_object('players',(select count(*) from game.players),'oral',true,'gifts',(select gifts from game.settings),'left',game.gifts_left(s),
+ return jsonb_build_object('players',(select count(*) from game.players),'oral',true,'log',(select count(*) from game.winners),'gifts',(select gifts from game.settings),'left',game.gifts_left(s),
   'names',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) order by joined desc),'[]') from game.players),
   'answered',(select count(*) from game.answers where game = s->>'game' and n = (s->>'n')::int),
   'games',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'questions',(select count(*) from game.questions q where q.game = r.game),
@@ -371,6 +396,15 @@ begin
  update game.rounds set prizes = p_prizes where game = p_game;
 end $$;
 
+create or replace function public.host_winners(p_key text) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+ perform game.check_host(p_key);
+ return (select coalesce(jsonb_agg(jsonb_build_object('id',id,'at',at,'title',title,'name',name,'prize',prize) order by id),'[]') from game.winners);
+end $$;
+
+create or replace function public.host_unlog(p_key text, p_id bigint) returns void language plpgsql security definer set search_path = '' as $$
+begin perform game.check_host(p_key); delete from game.winners where id = p_id; end $$;
+
 create or replace function public.host_gifts(p_key text, p_gifts jsonb) returns void language plpgsql security definer set search_path = '' as $$
 begin
  perform game.check_host(p_key);
@@ -391,10 +425,10 @@ end $$;
 
 revoke execute on all functions in schema game from public, anon, authenticated;
 revoke execute on function public.game_state(), public.join_game(text), public.send_answer(uuid,int), public.my_status(uuid), public.spin_wheel(uuid), public.host_view(text), public.host_board(text,text),
- public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean), public.host_typed(text,text,boolean), public.host_gifts(text,jsonb),
+ public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean), public.host_typed(text,text,boolean), public.host_gifts(text,jsonb), public.host_winners(text), public.host_unlog(text,bigint),
  public.send_text(uuid,text), public.host_answers(text), public.host_mark(text,bigint,jsonb) from public;
 grant execute on function public.game_state(), public.join_game(text), public.send_answer(uuid,int), public.my_status(uuid), public.spin_wheel(uuid), public.host_view(text), public.host_board(text,text),
- public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean), public.host_typed(text,text,boolean), public.host_gifts(text,jsonb),
+ public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean), public.host_typed(text,text,boolean), public.host_gifts(text,jsonb), public.host_winners(text), public.host_unlog(text,bigint),
  public.send_text(uuid,text), public.host_answers(text), public.host_mark(text,bigint,jsonb) to anon, authenticated;
 
 select host_code as "YOUR HOST CODE" from game.settings;

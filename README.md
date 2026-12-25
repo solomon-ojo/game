@@ -32,7 +32,7 @@ A right answer is worth 1000 points at once, falling to 500 at the end of the cl
 
 Only the dashboard shows the leaderboards. Each player sees their own position. If a player closes the page, opening the link again in the same browser puts them straight back in.
 
-**Start over** clears all players and scores, so use it after a practice run.
+**Start over** clears all players and scores, so use it after a practice run. Everyone who won stays in the **Winners list** on the dashboard, which you can copy.
 
 On `/edit` you can tick **I decide when to show each answer** for a game. The clock still counts, but the answer waits for the host, which suits questions you want to discuss. A question can have 2 to 5 answers and a picture from `public/img`.
 

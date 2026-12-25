@@ -130,5 +130,7 @@ try:
     if g!='carols':h.click('#end');h.wait_for_selector('text=No winner this time');h.click('#go');h.wait_for_selector('.gm')
   h.click('#end');h.wait_for_selector('text=No winner this time');h.click('#go')
   h.wait_for_selector('.gm');h.click('text=Show the join screen');h.wait_for_selector('#qr svg');h.click('#home');h.click('text=Say goodbye');ps[0].wait_for_selector('text=Merry Christmas');ok('goodbye',True,ps[0].inner_text('#app').replace('\n',' '))
-  h.wait_for_selector('.gm');h.click('#reset');h.click('#reset');ps[0].wait_for_selector('#nm');ok('start over',True);ok('no page errors',not er,er)
+  W=rpc('host_winners',{'p_key':code});ok('every gift is in the winners list',[x['prize'] for x in W if x['prize']]==won,len(W))
+  h.wait_for_selector('.gm');h.click('#reset');h.click('#reset');ps[0].wait_for_selector('#nm');ok('start over',True);h.wait_for_selector('.gm');h.click('[data-v="log"]');h.wait_for_selector('#lg li');ok('winners list survives Start over',len(h.query_selector_all('#lg li'))==len(W) and 'Dan' in h.inner_text('#lg'));shot(h,'log')
+  hc.grant_permissions(['clipboard-read','clipboard-write'],origin=U);h.click('#cp');h.wait_for_selector('#cp:has-text("Copied")');C=h.evaluate('navigator.clipboard.readText()');ok('copy',C.count(chr(10))==len(W)-1,C.split(chr(10))[0]);d=h.locator('[data-un]').first;d.click();d.click();h.wait_for_function(f"document.querySelectorAll('#lg li').length=={len(W)-1}");ok('one can be removed',True);ok('list needs the host code','message' in rpc('host_winners',{'p_key':'x'}) and 'message' in rpc('host_unlog',{'p_key':'x','p_id':1}));ok('no page errors',not er,er)
 finally: sv.kill()
