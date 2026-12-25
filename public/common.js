@@ -6,10 +6,13 @@ const sb=CFG.url?supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:fal
 if(!sb)document.body.innerHTML='<main><div class="mid"><h1>Almost ready</h1><p>This site is not connected to its database yet.</p></div></main>';
 async function rpc(f,a={}){const{data,error}=await sb.rpc(f,a);if(error)throw Error(error.code=='P0001'?error.message:'Connection problem. Trying again…');return data}
 
+// until setup.sql has been run again, use the previous version of the pages
+const toOld=()=>location.replace('/old'+(location.pathname=='/'?'':location.pathname));
+
 /* live state: realtime push, with polling as a safety net */
 let G=null,V=0,off=0;const now=()=>Date.now()+off;
 function live(onState){if(!sb)return;let up=false;
-const take=(v,d)=>{if(v>V){V=v;G=d;onState(G)}};
+const take=(v,d)=>{if(d.ver!==2)return toOld();if(v>V){V=v;G=d;onState(G)}};
 const pull=async()=>{const t=Date.now();try{const r=await rpc('game_state'),n=Date.now();if(n-t<1500||!V)off=r.now-(t+n)/2;take(r.v,r.data)}catch{}};
 const loop=async()=>{await pull();setTimeout(loop,up?5000:1200)};loop();
 sb.channel('live').on('postgres_changes',{event:'UPDATE',schema:'public',table:'live_state'},p=>p.new?.data?take(p.new.v,p.new.data):pull()).subscribe(s=>{up=s=='SUBSCRIBED';if(up)pull()});
@@ -28,7 +31,7 @@ const split=s=>{const w=s.split(' ');if(s.length<15||w.length<2)return[cut(s)];l
 function slices(L){const n=L.length,w=360/n;if(n==1)return`<circle r="190" fill="${C[0][0]}"/><text text-anchor="middle" y="-90" fill="#fff8f3">${esc(L[0])}</text>`;
 return L.map((p,i)=>{const c=C[i==n-1&&n%4==1?2:i%4],t=split(p);return`<path d="M0 0L${at(i*w,190)}A190 190 0 0 1 ${at((i+1)*w,190)}Z" fill="${c[0]}"/><g transform="rotate(${(i+.5)*w-90})">${t.map((s,j)=>`<text x="178" y="${5+(j-(t.length-1)/2)*16}" text-anchor="end" fill="${c[1]}">${esc(s)}</text>`).join('')}</g>`}).join('')}
 function drawWheel(svg,L){svg.innerHTML=`<circle r="209" fill="#ffcf5a"/><circle r="198" fill="#e79a2c"/><g class="disc">${slices(L)}</g>${Array.from({length:24},(_,i)=>`<circle r="4" fill="#fff" transform="rotate(${i*15}) translate(0 -203)"/>`).join('')}<circle r="34" fill="#ffcf5a"/><path d="${STAR}" transform="scale(.8)" fill="#fff8f3"/><g transform="translate(0 -218)"><path d="M-13 10H13L0 46Z" fill="#35060f"/><path d="${STAR}" fill="#ffcf5a" stroke="#35060f" stroke-width="4" stroke-linejoin="round"/></g>`}
-const left=g=>g.prizes.filter((_,i)=>!g.winners.some(w=>w.pi===i));
+const nth=n=>{n=+n;const t=n%100;return n+(t>10&&t<14?'th':{1:'st',2:'nd',3:'rd'}[n%10]||'th')};
 function playSpin(svg,s,done,tick){drawWheel(svg,s.list);const w=360/s.list.length,end=360*8-(s.k+.15+s.off*.7)*w,d=svg.querySelector('.disc');let seg=-1;
 const f=()=>{if(!d.isConnected)return;const x=still?1:Math.min(1,Math.max(0,(now()-s.at)/SPIN)),r=end*(1-Math.pow(1-x,3.4));d.setAttribute('transform',`rotate(${r})`);const q=Math.floor(r/w);if(q!=seg){seg=q;tick?.()}x<1?requestAnimationFrame(f):done()};f()}
 function party(){if(still)return;let c=$('conf');if(!c){c=document.createElement('div');c.id='conf';c.className='conf';document.body.append(c)}c.innerHTML=Array.from({length:60},()=>`<i style="left:${Math.random()*100}%;background:${['#ffcf5a','#ffc2c8','#fff8f3','#2a8a69'][Math.random()*4|0]};animation-delay:${Math.random()*.9}s"></i>`).join('');setTimeout(()=>c.innerHTML='',4200)}

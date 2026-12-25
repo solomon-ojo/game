@@ -5,7 +5,7 @@ A live game for an online church service. People join on their phones, play thre
 | Page | Who it is for |
 |---|---|
 | `/` | Players, on their phones |
-| `/host` | You. Share this screen in the call |
+| `/host` | You. The dashboard: share this screen in the call |
 | `/edit` | You. Change questions and prizes. It shows the answers, so don't share it |
 
 ## Put it online
@@ -22,12 +22,18 @@ Try it with two or three phones before the service.
 
 ## On the day
 
-1. Open `/host`, type your host code and share your screen.
-2. People scan the code or type the link, then enter their name.
-3. Keep pressing the yellow button. The space bar works too.
-4. Winners press SPIN on their own phones.
+1. Open `/host`, type your host code and share your screen. This is the dashboard.
+2. Press **Show the join screen**. People scan the code or type the link, then enter their name.
+3. On the dashboard, press **Play** on any game, in any order. During a game, keep pressing the yellow button (the space bar works too).
+4. Each game ends with its own winner, leaderboard and prize wheel. The winner presses SPIN on their own phone.
 
-**Start over** on the host screen clears all players and scores, so use it after a practice run.
+Only the dashboard shows the leaderboards. Each player sees their own position. If a player closes the page, opening the link again in the same browser puts them straight back in.
+
+**Start over** clears all players and scores, so use it after a practice run.
+
+## Updating
+
+After changing `supabase/setup.sql`, run the whole file again in the Supabase SQL Editor. Your questions, prizes and host code are kept. `public/old` holds the first version of the pages. The site uses it only until the new `setup.sql` has been run, so it can be deleted after that.
 
 ## How it is built
 
