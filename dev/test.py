@@ -35,7 +35,14 @@ try:
   def play(g,order,stop=None,rejoin=False):
     h.click(f'[data-g="{g}"] [data-a="start"]')
     for qi,a in enumerate(ans[g]):
-      h.wait_for_selector('#go:has-text("Start the clock")');h.click('#go')
+      h.wait_for_selector('#go:has-text("Start the clock")')
+      if qi==0:
+        d=rpc('game_state')['data'];pt=ps[order[1]].wait_for_selector('.card').inner_text();ok('question hidden until the clock starts','prompt' not in d and 'choices' not in d and 'Ready?' in pt and 'Ready?' in h.inner_text('.card'),pt.replace(chr(10),' '))
+      h.click('#go')
+      if qi==0:
+        h.wait_for_selector('#cd');ps[order[1]].wait_for_selector('#cd');
+        if g=='quiz':shot(ps[order[1]],'p_count')
+        d=rpc('game_state');h.wait_for_selector('.opts');late=rpc('game_state')['now']-d['data']['starts'];ok('question and clock appear together',0<=late<600 and h.is_visible('#secs'),f'{late}ms after the start; clock {h.inner_text("#secs")}')
       if rejoin and qi==1:
         i=order[0];ps[i].close();ps[i]=pg(pc[i],'/');ps[i].wait_for_selector('.opts button:not([disabled])');ok('closed and reopened mid-question: straight back in',ps[i].inner_text('.top b').startswith('Ada'))
       if qi==0 and g=='emojis':
@@ -60,6 +67,7 @@ try:
   h.wait_for_selector('.gm');play('quiz',[0,1,2,3],stop=2);ok('and three times',h.inner_text('h1')=='Ada wins!');h.click('#home');h.wait_for_selector('.gm')
   h.click('[data-g="quiz"] [data-v]');h.wait_for_selector('.all li');shot(h,'board');ok('leaderboard shows everyone',len(h.query_selector_all('.all li'))==4);h.click('#home')
   ps[1].wait_for_selector('.mine');shot(ps[1],'p_home');print('     Ben sees:',ps[1].inner_text('.mine').replace('\n',' | '))
+  B=rpc('host_board',{'p_key':code,'p_game':'quiz'});ok('speed decides between equal right answers',[r['correct'] for r in B]==[2,2,2,2] and [r['ms'] for r in B]==sorted(r['ms'] for r in B),[(r['name'],r['correct'],r['score'],r['ms']) for r in B])
   a=h.locator('[data-g="quiz"] [data-again]');a.click();a.click();h.wait_for_selector('#go:has-text("Start the clock")');h.click('#end');h.wait_for_selector('text=No winner this time');ok('play again clears that game only',len(rpc('host_board',{'p_key':code,'p_game':'emojis'}))==4);h.click('#go')
   h.wait_for_selector('.gm');h.click('text=Show the join screen');h.wait_for_selector('#qr svg');h.click('#home');h.click('text=Say goodbye');ps[0].wait_for_selector('text=Merry Christmas');ok('goodbye',True,ps[0].inner_text('#app').replace('\n',' '))
   h.wait_for_selector('.gm');h.click('#reset');h.click('#reset');ps[0].wait_for_selector('#nm');ok('start over',True);ok('no page errors',not er,er)

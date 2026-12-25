@@ -33,3 +33,4 @@ main{flex:1;width:100%;max-width:1180px;margin:auto;padding:20px max(16px,3vw);d
 .conf{position:fixed;inset:0;pointer-events:none;overflow:hidden}.conf i{position:absolute;top:-20px;width:12px;height:18px;animation:fall 2.8s ease-in forwards}
 @keyframes fall{to{transform:translateY(110vh) rotate(700deg)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.cd{font:400 clamp(140px,34vw,300px)/1 "Lilita One",sans-serif;color:var(--gold)}

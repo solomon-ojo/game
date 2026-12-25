@@ -19,9 +19,13 @@ sb.channel('live').on('postgres_changes',{event:'UPDATE',schema:'public',table:'
 addEventListener('visibilitychange',()=>document.hidden||pull());window.pull=pull}
 
 /* clock: fills #secs and #bar while a question is open */
-setInterval(()=>{if(G?.phase!='open'||!$('secs'))return;const l=Math.max(0,G.ends-now());$('secs').textContent=Math.ceil(Math.min(l,G.secs*1000)/1000);$('bar').style.width=Math.min(100,l/G.secs/10)+'%';window.onTick?.(l)},100);
+setInterval(()=>{if(G?.phase!='open')return;const w=G.starts-now();if(w>0){const c=$('cd'),t=String(Math.ceil(w/1000));if(c&&c.textContent!=t){c.textContent=t;window.onCount?.()}return}if(!$('secs'))return;const l=Math.max(0,G.ends-now());$('secs').textContent=Math.ceil(Math.min(l,G.secs*1000)/1000);$('bar').style.width=Math.min(100,l/G.secs/10)+'%';window.onTick?.(l)},100);
 
-const prompt_=g=>g.prompt==null?'<p class="big">Ready?</p><p>The emojis appear when the clock starts.</p>':g.kind=='emoji'?`<div class="emo">${esc(g.prompt)}</div>`:`<p class="big">${esc(g.prompt)}</p>`;
+// nothing of the question shows before the clock starts
+const hidden_=g=>`<p class="big">Ready?</p><p>${g.kind=='emoji'?'The emojis appear':'The question appears'} when the clock starts. You have ${g.secs} seconds. Be quick!</p>`;
+const waiting=(g,again)=>{const w=g.phase=='open'?g.starts-now():0,v=V;if(w<=0)return false;setTimeout(()=>V==v&&again(),w+5);return true};
+const count_='<div class="mid"><div class="cd" id="cd"></div></div>';
+const prompt_=g=>g.kind=='emoji'?`<div class="emo">${esc(g.prompt)}</div>`:`<p class="big">${esc(g.prompt)}</p>`;
 
 /* wheel: every screen plays the same spin from the server's time */
 const C=[['#6d0a1f','#fff8f3'],['#fff8f3','#35060f'],['#12523f','#fff8f3'],['#ffc2c8','#35060f']],STAR='M0-34 9-11 33-10 14 5 21 28 0 15-21 28-14 5-33-10-9-11Z',SPIN=6500;

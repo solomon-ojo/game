@@ -75,15 +75,23 @@ $$ select floor(extract(epoch from clock_timestamp()) * 1000)::bigint $$;
 create or replace function game.check_host(p_key text) returns void language plpgsql set search_path = '' as $$
 begin if not exists (select 1 from game.settings where host_code = upper(trim(p_key))) then raise exception 'That host code is not right.'; end if; end $$;
 
--- everyone who answered in one game, best first; equal points go to the faster player
-create or replace function game.ranking(g text) returns table(id uuid, name text, score bigint, correct bigint, pos bigint) language sql stable set search_path = '' as $$
- select p.id, p.name, sum(a.points), count(*) filter (where a.points > 0), row_number() over (order by sum(a.points) desc, sum(a.ms), p.joined)
- from game.answers a join game.players p on p.id = a.player where a.game = g group by p.id order by 5 $$;
+-- seconds on the clock: the question's own time, plus 1 second for every 12 letters over 60 in the question and answers
+create or replace function game.clock(q game.questions) returns int language sql stable set search_path = '' as $$
+ select least(90, q.secs + greatest(0, ceil((case when r.kind = 'emoji' then 0 else char_length(q.prompt) end
+  + (select sum(char_length(c)) from jsonb_array_elements_text(q.choices) c) - 60) / 12.0)::int)) from game.rounds r where r.game = q.game $$;
+
+-- everyone who answered in one game, best first. Quick right answers earn more points; equal points go to
+-- the player with the shorter total time on right answers (ms = thousandths of a second)
+drop function if exists game.ranking(text);
+create or replace function game.ranking(g text) returns table(id uuid, name text, score bigint, correct bigint, ms bigint, pos bigint) language sql stable set search_path = '' as $$
+ select p.id, p.name, sum(a.points), count(*) filter (where a.points > 0), coalesce(sum(a.ms) filter (where a.points > 0), 0),
+  row_number() over (order by sum(a.points) desc, coalesce(sum(a.ms) filter (where a.points > 0), 0), p.joined)
+ from game.answers a join game.players p on p.id = a.player where a.game = g group by p.id order by 6 $$;
 
 create or replace function game.ready(s jsonb, g text, k int) returns jsonb language sql stable set search_path = '' as $$
- select jsonb_build_object('ver',2,'phase','ready','game',g,'title',r.title,'kind',r.kind,'n',k,'secs',q.secs,
+ select jsonb_build_object('ver',2,'phase','ready','game',g,'title',r.title,'kind',r.kind,'n',k,'secs',game.clock(q),
   'total',(select count(*) from game.questions x where x.game = g),
-  'prompt',case when r.kind = 'emoji' then null else q.prompt end,'results',s->'results')
+  'results',s->'results')
  from game.rounds r join game.questions q on q.game = r.game and q.n = k where r.game = g $$;
 
 -- the winner of one game: the best scorer, leaving out anyone skipped. The same person can win every game
@@ -119,15 +127,16 @@ begin
 end $$;
 
 create or replace function public.send_answer(p_token uuid, p_choice int) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare s jsonb; pid uuid; q game.questions; t bigint := game.ms(); el int;
+declare s jsonb; pid uuid; q game.questions; t bigint := game.ms(); el int; full_ int;
 begin
  select id into pid from game.players where token = p_token; if pid is null then raise exception 'Please join again.'; end if;
  select data into s from public.live_state where id = 1;
  if s->>'phase' <> 'open' or t > (s->>'ends')::bigint + 700 then raise exception 'Time is up!'; end if;
+ if t < (s->>'starts')::bigint - 300 then raise exception 'Wait for the question!'; end if;
  select * into q from game.questions where game = s->>'game' and n = (s->>'n')::int;
  if p_choice is null or p_choice < 0 or p_choice >= jsonb_array_length(q.choices) then raise exception 'Pick one of the answers.'; end if;
- el := greatest(0, least(q.secs * 1000, t - (s->>'starts')::bigint));
- insert into game.answers values (pid, q.game, q.n, p_choice, case when p_choice = q.correct then 1000 - (500 * el / (q.secs * 1000)) else 0 end, el) on conflict do nothing;
+ full_ := (s->>'secs')::int * 1000; el := greatest(0, least(full_, t - (s->>'starts')::bigint));
+ insert into game.answers values (pid, q.game, q.n, p_choice, case when p_choice = q.correct then 1000 - (500 * el / full_) else 0 end, el) on conflict do nothing;
  return jsonb_build_object('ok',true);
 end $$;
 
@@ -144,7 +153,7 @@ begin
  select coalesce(jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'pos',k.pos,'score',k.score,'of',(select count(*) from game.ranking(r.game)),
    'won',coalesce(s->'results'->r.game->>'id' = p.id::text,false),'prize',case when s->'results'->r.game->>'id' = p.id::text then s->'results'->r.game->'prize' end) order by r.pos),'[]') into mine
   from game.rounds r cross join lateral game.ranking(r.game) k where k.id = p.id and s->'results' ? r.game;
- return jsonb_build_object('id',p.id,'name',p.name,'choice',a.choice,'points',case when shown then a.points end,
+ return jsonb_build_object('id',p.id,'name',p.name,'choice',a.choice,'points',case when shown then a.points end,'ms',case when shown then a.ms end,
   'pos',m_pos,'score',m_score,'of',m_of,'games',mine,
   'winner',coalesce(s->>'phase' in ('finish','wheel') and s->'results'->g->>'id' = p.id::text, false));
 end $$;
@@ -173,7 +182,7 @@ end $$;
 create or replace function public.host_board(p_key text, p_game text) returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
  perform game.check_host(p_key);
- return (select coalesce(jsonb_agg(jsonb_build_object('id',k.id,'name',k.name,'score',k.score,'correct',k.correct,'pos',k.pos) order by k.pos),'[]') from game.ranking(p_game) k);
+ return (select coalesce(jsonb_agg(jsonb_build_object('id',k.id,'name',k.name,'score',k.score,'correct',k.correct,'ms',k.ms,'pos',k.pos) order by k.pos),'[]') from game.ranking(p_game) k);
 end $$;
 
 create or replace function public.host_act(p_key text, p_v bigint, p_act text, p_arg text default null) returns void language plpgsql security definer set search_path = '' as $$
@@ -189,7 +198,7 @@ begin
   o := game.ready(s || jsonb_build_object('results',(s->'results') - g), g, 1);
   if o is null then raise exception 'This game has no questions yet.'; end if;
  elsif p_act = 'next' and ph = 'ready' then select * into q from game.questions where game = g and n = (s->>'n')::int;
-  o := s || jsonb_build_object('phase','open','prompt',q.prompt,'choices',q.choices,'starts',t,'ends',t + q.secs * 1000);
+  o := s || jsonb_build_object('phase','open','prompt',q.prompt,'choices',q.choices,'starts',t + 3000,'ends',t + 3000 + (s->>'secs')::int * 1000); -- 3, 2, 1, so every phone shows it together
  elsif p_act = 'next' and ph = 'open' then select * into q from game.questions where game = g and n = (s->>'n')::int;
   o := s || jsonb_build_object('phase','reveal','correct',q.correct,'note',q.note,'counts',
    (select jsonb_agg((select count(*) from game.answers where game = q.game and n = q.n and choice = c) order by c) from generate_series(0, jsonb_array_length(q.choices)-1) c));

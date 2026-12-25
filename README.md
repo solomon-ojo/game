@@ -25,7 +25,10 @@ Try it with two or three phones before the service.
 1. Open `/host`, type your host code and share your screen. This is the dashboard.
 2. Press **Show the join screen**. People scan the code or type the link, then enter their name.
 3. On the dashboard, press **Play** on any game, in any order. During a game, keep pressing the yellow button (the space bar works too).
+   The question and its answers stay hidden until you start the clock, then appear together after 3, 2, 1. Long questions get extra seconds.
 4. Each game ends with its own winner, leaderboard and prize wheel. The winner presses SPIN on their own phone.
+
+A right answer is worth 1000 points at once, falling to 500 at the end of the clock. If two players have equal points, the shorter total time on right answers wins.
 
 Only the dashboard shows the leaderboards. Each player sees their own position. If a player closes the page, opening the link again in the same browser puts them straight back in.
 
