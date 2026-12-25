@@ -38,6 +38,8 @@ On `/edit` you can tick **I decide when to show each answer** for a game. The cl
 
 With **Players type the answer** ticked (on for the emojis), players see no options. When the clock stops, the host sees what everyone typed and taps who is right. Everyone else is wrong, and points depend on when each answer was sent. **Hide names on this screen** keeps the list off a shared screen, so it can be marked from `/host` on a phone instead.
 
+When a game ends, SPIN shows on the winner's phone and on the host screen, and either can press it. The **Spin the wheel** card on the dashboard is for questions asked out loud: pick a player, type a name, or leave it empty.
+
 ## Updating
 
 After changing `supabase/setup.sql`, run the whole file again in the Supabase SQL Editor. Your questions, gifts and host code are kept. `public/old` holds the previous version of the pages. The site uses it only until the new `setup.sql` has been run.

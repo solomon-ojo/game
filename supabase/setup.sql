@@ -135,6 +135,15 @@ create or replace function game.next_place(s jsonb, g text) returns int language
  select (w->>'place')::int from jsonb_array_elements(s->'results'->g->'winners') w, game.rounds r
  where r.game = g and w->>'place' = '1' and not w ? 'prize' and jsonb_array_length(game.gifts_left(s)) > 0 $$;
 
+-- the wheel screen for one game, before the spin
+create or replace function game.open_wheel(s jsonb, g text) returns jsonb language sql stable set search_path = '' as $$
+ select jsonb_build_object('ver',3,'phase','wheel','game',g,'title',title,'place',1,'prizes',game.gifts_left(s),'spin',null,'results',s->'results') from game.rounds
+ where game = g and game.next_place(s, g) is not null $$;
+
+-- spins for spoken questions that were opened but never spun are dropped
+create or replace function game.tidy(res jsonb) returns jsonb language sql immutable set search_path = '' as $$
+ select case when res ? 'wheel' then jsonb_set(res, '{wheel,winners}', (select coalesce(jsonb_agg(w order by (w->>'place')::int),'[]') from jsonb_array_elements(res->'wheel'->'winners') w where w ? 'prize')) else res end $$;
+
 create or replace function game.set_winner(s jsonb, g text, pl int, patch jsonb) returns jsonb language sql immutable set search_path = '' as $$
  select jsonb_set(s, array['results',g,'winners'], (select coalesce(jsonb_agg(case when (w->>'place')::int = pl then w || patch else w end order by (w->>'place')::int),'[]')
   from jsonb_array_elements(s->'results'->g->'winners') w)) $$;
@@ -145,7 +154,7 @@ begin
  if s->>'phase' <> 'wheel' or s->'spin' <> 'null'::jsonb then return s; end if;
  k := floor(random() * jsonb_array_length(s->'prizes'))::int;
  return game.set_winner(s, s->>'game', (s->>'place')::int, jsonb_build_object('prize',s->'prizes'->k))
-  || jsonb_build_object('spin',jsonb_build_object('k',k,'off',round(random()::numeric,3),'at',game.ms(),'list',s->'prizes'));
+  || jsonb_build_object('spin',jsonb_build_object('k',k,'off',round(random()::numeric,3),'at',game.ms() + 700,'list',s->'prizes'));
 end $$;
 
 -- ---------- players ----------
@@ -205,6 +214,8 @@ begin
   from game.rounds r cross join lateral game.ranking(r.game) k where k.id = p.id and s->'results' ? r.game;
  return jsonb_build_object('id',p.id,'name',p.name,'choice',a.choice,'said',a.said,'points',case when shown then a.points end,'ms',case when shown then a.ms end,
   'pos',m_pos,'score',m_score,'of',m_of,'games',mine,
+  'spin',s->>'phase' = 'finish' and game.next_place(s, g) is not null and exists (select 1 from jsonb_array_elements(s->'results'->g->'winners') w where w->>'place' = '1' and w->>'id' = p.id::text),
+  'extra',(select coalesce(jsonb_agg(w->'prize' order by (w->>'place')::int),'[]') from jsonb_array_elements(coalesce(s->'results'->'wheel'->'winners','[]')) w where w->>'id' = p.id::text and w ? 'prize'),
   'place',(select (w->>'place')::int from jsonb_array_elements(s->'results'->g->'winners') w where w->>'id' = p.id::text and s->>'phase' in ('finish','wheel')
     and jsonb_array_length(game.gifts_left(s)) > 0));
 end $$;
@@ -214,6 +225,7 @@ declare s jsonb; pid uuid;
 begin
  select id into pid from game.players where token = p_token;
  select data into s from public.live_state where id = 1 for update;
+ if s->>'phase' = 'finish' then s := coalesce(game.open_wheel(s, s->>'game'), s); end if; -- the winner can spin straight from the results
  if s->>'phase' <> 'wheel' or pid is null or not exists (select 1 from jsonb_array_elements(s->'results'->(s->>'game')->'winners') w
   where w->>'place' = s->>'place' and w->>'id' = pid::text) then raise exception 'It is not your turn to spin.'; end if;
  if s->'spin' = 'null'::jsonb then update public.live_state set data = game.do_spin(s), v = v + 1 where id = 1; end if;
@@ -224,7 +236,7 @@ create or replace function public.host_view(p_key text) returns jsonb language p
 declare s jsonb;
 begin
  perform game.check_host(p_key); select data into s from public.live_state where id = 1;
- return jsonb_build_object('players',(select count(*) from game.players),'gifts',(select gifts from game.settings),'left',game.gifts_left(s),
+ return jsonb_build_object('players',(select count(*) from game.players),'oral',true,'gifts',(select gifts from game.settings),'left',game.gifts_left(s),
   'names',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) order by joined desc),'[]') from game.players),
   'answered',(select count(*) from game.answers where game = s->>'game' and n = (s->>'n')::int),
   'games',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'questions',(select count(*) from game.questions q where q.game = r.game),
@@ -285,8 +297,20 @@ begin
  elsif p_act = 'wheel' and (ph in ('lobby','finish','done') or (ph = 'wheel' and s->'spin' <> 'null'::jsonb)) then
   pl := game.next_place(s, g); if pl is null then raise exception 'There are no more wheels to spin for this game.'; end if;
   select jsonb_build_object('ver',3,'phase','wheel','game',g,'title',title,'place',pl,'prizes',game.gifts_left(s),'spin',null,'results',s->'results') into o from game.rounds where game = g;
- elsif p_act = 'spin' and ph = 'wheel' then o := game.do_spin(s);
- elsif p_act = 'skip' and ph = 'wheel' and s->'spin' = 'null'::jsonb then
+ elsif p_act = 'spin' and ph in ('wheel','finish') then
+  if ph = 'finish' then s := game.open_wheel(s, g); if s is null then raise exception 'There is no spin waiting for this game.'; end if; end if;
+  o := game.do_spin(s);
+ elsif p_act = 'oral' and (ph in ('lobby','done') or (ph = 'wheel' and s->'spin' <> 'null'::jsonb)) then
+  -- a spin for a question asked out loud: p_arg is a player, or any name, or empty
+  s := jsonb_set(s, '{results}', game.tidy(s->'results'));
+  if jsonb_array_length(game.gifts_left(s)) = 0 then raise exception 'There are no gifts left on the wheel.'; end if;
+  select coalesce(max((w->>'place')::int),0) + 1 into pl from jsonb_array_elements(coalesce(s->'results'->'wheel'->'winners','[]')) w;
+  select jsonb_build_object('place',pl,'id',p.id,'name',p.name) into nx from game.players p where p.id::text = p_arg;
+  nx := coalesce(nx, jsonb_build_object('place',pl,'id',null,'name',coalesce(nullif(left(trim(p_arg),30),''),'Our winner')));
+  o := jsonb_build_object('ver',3,'phase','wheel','game','wheel','title','Spin the wheel','place',pl,'prizes',game.gifts_left(s),'spin',null,
+   'results',(s->'results') || jsonb_build_object('wheel',jsonb_build_object('skipped','[]'::jsonb,'winners',coalesce(s->'results'->'wheel'->'winners','[]') || jsonb_build_array(nx))));
+ elsif p_act = 'skip' and g <> 'wheel' and (ph = 'finish' or (ph = 'wheel' and s->'spin' = 'null'::jsonb)) then
+  if ph = 'finish' then s := game.open_wheel(s, g); if s is null then return; end if; end if;
   -- the winner has left: the best player who has no place yet takes over this one
   pl := (s->>'place')::int;
   select coalesce(jsonb_agg(w) filter (where (w->>'place')::int <> pl),'[]'), (s->'results'->g->'skipped') || coalesce(jsonb_agg(w->'id') filter (where (w->>'place')::int = pl),'[]')
@@ -297,7 +321,7 @@ begin
   s := jsonb_set(s, array['results',g], jsonb_build_object('skipped',sk,'winners',nx));
   if exists (select 1 from jsonb_array_elements(nx) w where (w->>'place')::int = pl) then o := s;
   else o := jsonb_build_object('ver',3,'phase','finish','game',g,'title',s->>'title','results',s->'results'); end if;
- elsif p_act = 'home' and ph in ('finish','wheel','done') then o := jsonb_build_object('ver',3,'phase','lobby','results',s->'results');
+ elsif p_act = 'home' and ph in ('finish','wheel','done') then o := jsonb_build_object('ver',3,'phase','lobby','results',game.tidy(s->'results'));
  elsif p_act = 'done' and ph in ('lobby','finish') then o := jsonb_build_object('ver',3,'phase','done','results',s->'results');
  else return; end if;
  update public.live_state set data = o, v = cv + 1 where id = 1;
