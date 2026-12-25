@@ -22,16 +22,16 @@ try:
     old=rpc('host_setup',{'p_key':code});new=api.get(U+'/upgrade').text();ok('host code kept',new==code)
     ps=[x];x.wait_for_url(U+'/');x.wait_for_selector("text=You're in, Ada");ok('open player page moved over, name kept',True)
     h.wait_for_url(U+'/host');h.wait_for_selector('text=Games dashboard');ok('open host page moved over',True)
-    s=rpc('host_setup',{'p_key':code});ok('questions kept',[q['prompt'] for r in s['rounds'] for q in r['questions']]==[q['prompt'] for r in old['rounds'] for q in r['questions']]);ok('old prizes become the 1st place prizes',[r['prizes']['1'] for r in s['rounds']]==[r['prizes'] for r in old['rounds']])
+    s=rpc('host_setup',{'p_key':code});ok('questions kept',[q['prompt'] for r in s['rounds'] for q in r['questions']]==[q['prompt'] for r in old['rounds'] for q in r['questions']]);ok('one list of 8 gifts',len(s['gifts'])==8,s['gifts'])
     ps=[x]
   else:
     h=pg(hc,'/host');h.fill('#hc','WRONG');h.click('#lf button');h.wait_for_selector('text=not right');h.fill('#hc',code);h.click('#lf button');ps=[]
   for n,c in list(zip(['Ada','Ben','<b>Chi','Dan'],pc))[len(ps):]:
     x=pg(c,'/');x.fill('#nm',n);x.click('#jf button');x.wait_for_selector("text=You're in");ps.append(x)
-  e=pg(hc,'/edit#carols');e.wait_for_selector('#carols [data-prize]');e.locator('#carols [data-place="1"] input').nth(0).fill('Giant teddy');e.click('#carols [data-more]');e.locator('#carols [data-place] input').last.fill('Scarf');e.click('#carols [data-save]');e.wait_for_selector('#carols >> text=Saved');shot(e,'edit')
-  api.get(U+'/upgrade');S=rpc('host_setup',{'p_key':code});ok('running setup.sql again keeps edits',S['rounds'][2]['prizes']['1'][0]=='Giant teddy' and S['rounds'][2]['prizes']['1'][-1]=='Scarf',S['rounds'][2]['prizes']);e.close()
+  e=pg(hc,'/edit#gifts');e.wait_for_selector('#gifts [data-place] input');ok('gifts are in one place only',len(e.query_selector_all('[data-place]'))==1);e.locator('#gifts input').nth(0).fill('Giant teddy');e.click('#gifts [data-more]');e.locator('#gifts input').last.fill('Giant teddy');e.click('#gifts [data-savegifts]');e.wait_for_selector('#gifts >> text=Saved');e.click('#carols [data-save]');e.wait_for_selector('#carols >> text=Saved');shot(e,'edit')
+  api.get(U+'/upgrade');S=rpc('host_setup',{'p_key':code});GF=S['gifts'];ok('running setup.sql again keeps edits',GF[0]=='Giant teddy' and GF[-1]=='Giant teddy' and len(GF)==9,GF);e.close()
   h.wait_for_selector('.gm');h.wait_for_timeout(2700);shot(h,'dash0')
-  ans={r['game']:[q['correct'] for q in r['questions']] for r in S['rounds']};pr={r['game']:r['prizes'] for r in S['rounds']}
+  ans={r['game']:[q['correct'] for q in r['questions']] for r in S['rounds']};won=[]
   def typed(qi,order,N):
     q=S['rounds'][1]['questions'][qi];A=q['choices'][q['correct']]
     for rank,i in enumerate(order):
@@ -105,7 +105,7 @@ try:
     h.wait_for_selector('#wt:has-text("press SPIN")');x=ps[who];only=True
     if phone:x.wait_for_selector('#sp:not([hidden])');only=[i for i,q in enumerate(ps) if q.is_visible('#sp')]==[who];x.click('#sp')
     else:h.click('#go')
-    h.wait_for_selector('#go:not([disabled]):has-text("Back to the dashboard")',timeout=15000);w=h.inner_text('#wt');ok(f'{g}: one wheel, winner only',only and any(w.endswith(p+'!') for p in pr[g]['1']),w);shot(h,'wheel');h.click('#go')
+    h.wait_for_selector('#go:not([disabled]):has-text("Back to the dashboard")',timeout=15000);w=h.inner_text('#wt');ok(f'{g}: one wheel, winner only',only and any(w.endswith(p+'!') for p in GF),w);won.append(next(p for p in GF if w.endswith(p+'!')));V=rpc('host_view',{'p_key':code});rest=list(GF);[rest.remove(x) for x in won];ok('that gift is off the wheel',V['left']==rest or sorted(V['left'])==sorted(rest),len(V['left']));shot(h,'wheel');h.click('#go')
   h.click('#go');spin('emojis',0)
   h.wait_for_selector('[data-g="emojis"] li');shot(h,'dash1');ok('dashboard shows the winner',len(h.query_selector_all('[data-g="emojis"] li'))==1 and not h.is_visible('[data-g="emojis"] [data-a="wheel"]'),h.inner_text('[data-g="emojis"] ul'))
   ps[0].wait_for_selector('.mine');ok('winner sees own gift','You won:' in ps[0].inner_text('.mine') and 'You won' not in ps[1].inner_text('#app'))

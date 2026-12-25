@@ -1,5 +1,5 @@
 -- Christmas games: paste all of this into Supabase > SQL Editor > New query, then press Run.
--- The last line prints your HOST CODE. Run it again after an update: your questions, prizes and host code are kept.
+-- The last line prints your HOST CODE. Run it again after an update: your questions, gifts and host code are kept.
 
 create schema if not exists game;
 revoke all on schema game from public, anon, authenticated;
@@ -18,6 +18,7 @@ create table if not exists game.answers(player uuid references game.players on d
 alter table game.rounds add column if not exists prizes jsonb not null default '[]';
 alter table game.rounds add column if not exists paced boolean not null default false; -- true: the host decides when to show the answer
 alter table game.questions add column if not exists image text not null default '';
+alter table game.settings add column if not exists gifts jsonb; -- one gift list for every game
 alter table game.answers add column if not exists said text not null default ''; -- what the player typed
 
 alter table public.live_state enable row level security;
@@ -59,6 +60,8 @@ insert into game.questions(game,n,prompt,choices,correct,note,secs) select * fro
  ('carols',5,'O come, all ye faithful, joyful and…','["Triumphant","Singing","Thankful","Radiant"]',0,'O Come, All Ye Faithful',15),
  ('carols',6,'The first Noel the angel did…','["Sing","Bring","Say","Pray"]',2,'The First Noel',15)
 ) as q where not exists (select 1 from game.questions);
+
+update game.settings set gifts = '["€10 cash","10% off Pastor''s next book","€5 Amazon gift card","Free book from Pastor","€10 Amazon gift card","20% off Pastor''s next book","€5 cash","50% off Pastor''s next book"]' where gifts is null;
 
 -- Typed games: players type the answer and the host marks who is right. Switched on once for the emojis
 do $$ begin
@@ -119,10 +122,16 @@ create or replace function game.finish(s jsonb, g text) returns jsonb language s
   'results',(s->'results') || jsonb_build_object(g,jsonb_build_object('skipped','[]'::jsonb,'winners',
    (select coalesce(jsonb_agg(jsonb_build_object('place',k.pos,'id',k.id,'name',k.name) order by k.pos),'[]') from game.ranking(g) k where k.score > 0 and k.pos = 1)))) $$;
 
+-- gifts still on the wheel: once a gift is won it comes off. To give the same gift twice, list it twice
+create or replace function game.gifts_left(s jsonb) returns jsonb language sql stable set search_path = '' as $$
+ select coalesce(jsonb_agg(x.p order by x.o),'[]') from (select e.p, e.o, row_number() over (partition by e.p order by e.o) rn
+  from game.settings, jsonb_array_elements_text(gifts) with ordinality e(p,o)) x
+ where x.rn > (select count(*) from jsonb_each(s->'results') r, jsonb_array_elements(r.value->'winners') w where w->>'prize' = x.p) $$;
+
 -- one wheel per game: only the winner spins
 create or replace function game.next_place(s jsonb, g text) returns int language sql stable set search_path = '' as $$
  select (w->>'place')::int from jsonb_array_elements(s->'results'->g->'winners') w, game.rounds r
- where r.game = g and w->>'place' = '1' and not w ? 'prize' and jsonb_array_length(r.prizes->'1') > 0 $$;
+ where r.game = g and w->>'place' = '1' and not w ? 'prize' and jsonb_array_length(game.gifts_left(s)) > 0 $$;
 
 create or replace function game.set_winner(s jsonb, g text, pl int, patch jsonb) returns jsonb language sql immutable set search_path = '' as $$
  select jsonb_set(s, array['results',g,'winners'], (select coalesce(jsonb_agg(case when (w->>'place')::int = pl then w || patch else w end order by (w->>'place')::int),'[]')
@@ -195,7 +204,7 @@ begin
  return jsonb_build_object('id',p.id,'name',p.name,'choice',a.choice,'said',a.said,'points',case when shown then a.points end,'ms',case when shown then a.ms end,
   'pos',m_pos,'score',m_score,'of',m_of,'games',mine,
   'place',(select (w->>'place')::int from jsonb_array_elements(s->'results'->g->'winners') w where w->>'id' = p.id::text and s->>'phase' in ('finish','wheel')
-    and jsonb_array_length((select prizes from game.rounds where game = g)->(w->>'place')) > 0));
+    and jsonb_array_length(game.gifts_left(s)) > 0));
 end $$;
 
 create or replace function public.spin_wheel(p_token uuid) returns void language plpgsql security definer set search_path = '' as $$
@@ -213,11 +222,11 @@ create or replace function public.host_view(p_key text) returns jsonb language p
 declare s jsonb;
 begin
  perform game.check_host(p_key); select data into s from public.live_state where id = 1;
- return jsonb_build_object('players',(select count(*) from game.players),
+ return jsonb_build_object('players',(select count(*) from game.players),'gifts',(select gifts from game.settings),'left',game.gifts_left(s),
   'names',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) order by joined desc),'[]') from game.players),
   'answered',(select count(*) from game.answers where game = s->>'game' and n = (s->>'n')::int),
   'games',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'questions',(select count(*) from game.questions q where q.game = r.game),
-    'prizes',r.prizes,'played',(select count(distinct player) from game.answers a where a.game = r.game)) order by r.pos) from game.rounds r));
+    'prizes',jsonb_build_object('1',game.gifts_left(s)),'played',(select count(distinct player) from game.answers a where a.game = r.game)) order by r.pos) from game.rounds r));
 end $$;
 
 create or replace function public.host_board(p_key text, p_game text) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -273,7 +282,7 @@ begin
  elsif (p_act = 'next' and ph = 'reveal') or (p_act = 'end' and ph in ('ready','open','check','reveal')) then o := game.finish(s, g);
  elsif p_act = 'wheel' and (ph in ('lobby','finish','done') or (ph = 'wheel' and s->'spin' <> 'null'::jsonb)) then
   pl := game.next_place(s, g); if pl is null then raise exception 'There are no more wheels to spin for this game.'; end if;
-  select jsonb_build_object('ver',3,'phase','wheel','game',g,'title',title,'place',pl,'prizes',prizes->pl::text,'spin',null,'results',s->'results') into o from game.rounds where game = g;
+  select jsonb_build_object('ver',3,'phase','wheel','game',g,'title',title,'place',pl,'prizes',game.gifts_left(s),'spin',null,'results',s->'results') into o from game.rounds where game = g;
  elsif p_act = 'spin' and ph = 'wheel' then o := game.do_spin(s);
  elsif p_act = 'skip' and ph = 'wheel' and s->'spin' = 'null'::jsonb then
   -- the winner has left: the best player who has no place yet takes over this one
@@ -305,7 +314,7 @@ begin perform game.check_host(p_key); delete from game.players where id = p_id; 
 create or replace function public.host_setup(p_key text) returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
  perform game.check_host(p_key);
- return jsonb_build_object('rounds',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'kind',r.kind,'paced',r.paced,'typed',r.typed,'prizes',r.prizes,
+ return jsonb_build_object('gifts',(select gifts from game.settings),'rounds',(select jsonb_agg(jsonb_build_object('game',r.game,'title',r.title,'kind',r.kind,'paced',r.paced,'typed',r.typed,'prizes',r.prizes,
   'questions',(select coalesce(jsonb_agg(jsonb_build_object('prompt',prompt,'choices',choices,'correct',correct,'note',note,'secs',secs,'image',image) order by n),'[]') from game.questions q where q.game = r.game)) order by pos) from game.rounds r));
 end $$;
 
@@ -327,6 +336,14 @@ begin
  update game.rounds set prizes = p_prizes where game = p_game;
 end $$;
 
+create or replace function public.host_gifts(p_key text, p_gifts jsonb) returns void language plpgsql security definer set search_path = '' as $$
+begin
+ perform game.check_host(p_key);
+ if (select data->>'phase' from public.live_state where id = 1) = 'wheel' then raise exception 'Finish the spin first.'; end if;
+ if jsonb_typeof(p_gifts) <> 'array' or jsonb_array_length(p_gifts) not between 1 and 16 then raise exception 'The wheel needs 1 to 16 gifts.'; end if;
+ update game.settings set gifts = p_gifts where id = 1;
+end $$;
+
 create or replace function public.host_pace(p_key text, p_game text, p_on boolean) returns void language plpgsql security definer set search_path = '' as $$
 begin perform game.check_host(p_key); update game.rounds set paced = p_on where game = p_game; end $$;
 
@@ -339,10 +356,10 @@ end $$;
 
 revoke execute on all functions in schema game from public, anon, authenticated;
 revoke execute on function public.game_state(), public.join_game(text), public.send_answer(uuid,int), public.my_status(uuid), public.spin_wheel(uuid), public.host_view(text), public.host_board(text,text),
- public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean), public.host_typed(text,text,boolean),
+ public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean), public.host_typed(text,text,boolean), public.host_gifts(text,jsonb),
  public.send_text(uuid,text), public.host_answers(text), public.host_mark(text,bigint,jsonb) from public;
 grant execute on function public.game_state(), public.join_game(text), public.send_answer(uuid,int), public.my_status(uuid), public.spin_wheel(uuid), public.host_view(text), public.host_board(text,text),
- public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean), public.host_typed(text,text,boolean),
+ public.host_act(text,bigint,text,text), public.host_reset(text,boolean), public.host_kick(text,uuid), public.host_setup(text), public.host_save(text,text,jsonb,jsonb), public.host_pace(text,text,boolean), public.host_typed(text,text,boolean), public.host_gifts(text,jsonb),
  public.send_text(uuid,text), public.host_answers(text), public.host_mark(text,bigint,jsonb) to anon, authenticated;
 
 select host_code as "YOUR HOST CODE" from game.settings;
